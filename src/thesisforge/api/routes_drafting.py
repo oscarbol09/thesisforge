@@ -94,6 +94,7 @@ async def generate_section(
         project_id=project_id,
         section_id=section_id,
         user_guidance=req.user_instructions,
+        custom_prompt=req.custom_prompt,
     )
 
 

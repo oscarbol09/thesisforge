@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from thesisforge.api.deps import get_rag_service
@@ -224,7 +224,13 @@ async def delete_project_citation(
 ) -> dict[str, str]:
     """Remove a bibliographic citation from the master project state."""
     project = await rag.repo.get_project(project_id)
-    project.validated_citations = [c for c in project.validated_citations if c.id != citation_id]
+    remaining_citations = [c for c in project.validated_citations if c.id != citation_id]
+    if len(remaining_citations) == len(project.validated_citations):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No se encontró la cita '{citation_id}'.",
+        )
+    project.validated_citations = remaining_citations
     await rag.repo.update_project(project)
     return {"status": "deleted", "citation_id": citation_id}
 

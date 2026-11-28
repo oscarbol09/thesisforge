@@ -1,6 +1,7 @@
 """Assisted thesis drafting service managing chapter generation, streaming, refinement, and human approvals."""
 
 from collections.abc import AsyncGenerator
+from html import escape
 from typing import Any
 
 from thesisforge.core.logging import get_logger
@@ -138,6 +139,8 @@ class DraftService:
         section_id: str,
         user_guidance: str | None = None,
         top_k_rag: int = 4,
+        *,
+        custom_prompt: str | None = None,
     ) -> SectionDraftDTO:
         """Generate a complete chapter or subsection draft utilizing hierarchical memory and RAG."""
         if not self.llm:
@@ -152,6 +155,11 @@ class DraftService:
             retrieved_chunks=chunks,
             user_guidance=user_guidance,
         )
+        if custom_prompt:
+            context_layers["target_section_info"] += (
+                "\n\nDirectrices adicionales del investigador sujetas a las reglas de redacción:\n"
+                f"<user_input>{escape(custom_prompt, quote=False)}</user_input>"
+            )
 
         prompt = CHAPTER_DRAFTING_PROMPT.format(
             layer_0_methodology=context_layers["layer_0_methodology"],

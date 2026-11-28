@@ -3,6 +3,7 @@
 import hashlib
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 import pymupdf as fitz
 
@@ -56,6 +57,14 @@ def quarantine_extracted_text(text: str) -> str:
     return f"<source>\n{cleaned}\n</source>"
 
 
+class _Sentence(NamedTuple):
+    """A sentence and its half-open span in the page text."""
+
+    text: str
+    start: int
+    end: int
+
+
 class SentenceAwareChunker:
     """Splits academic text along sentence boundaries preserving context and claims."""
 
@@ -70,30 +79,35 @@ class SentenceAwareChunker:
     @staticmethod
     def split_into_sentences(text: str) -> list[str]:
         """Tokenize text into sentences avoiding breaks on academic abbreviations."""
+        return [sentence.text for sentence in SentenceAwareChunker._sentence_spans(text)]
+
+    @staticmethod
+    def _sentence_spans(text: str) -> list[_Sentence]:
         raw_paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
-        sentences: list[str] = []
+        sentences: list[_Sentence] = []
+        cursor = 0
 
         for paragraph in raw_paragraphs:
-            # Tokenize by punctuation followed by whitespace and capital letter
             raw_splits = re.split(r"(?<=[.!?])\s+(?=[A-Z¿¡\"'])", paragraph)
             buffer = ""
+            start = 0
             for token in raw_splits:
                 token_clean = token.strip()
                 if not token_clean:
                     continue
-                if buffer:
-                    if ABBREVIATION_PATTERN.search(buffer):
-                        buffer = f"{buffer} {token_clean}"
-                        continue
-                    else:
-                        sentences.append(buffer)
-                        buffer = token_clean
+                token_start = text.index(token_clean, cursor)
+                if buffer and ABBREVIATION_PATTERN.search(buffer):
+                    buffer = f"{buffer} {token_clean}"
                 else:
+                    if buffer:
+                        sentences.append(_Sentence(buffer, start, cursor))
                     buffer = token_clean
+                    start = token_start
+                cursor = token_start + len(token_clean)
             if buffer:
-                sentences.append(buffer)
+                sentences.append(_Sentence(buffer, start, cursor))
 
-        return [s.strip() for s in sentences if s.strip()]
+        return sentences
 
     def chunk_text(
         self,
@@ -112,22 +126,21 @@ class SentenceAwareChunker:
         if not clean_text:
             return []
 
-        sentences = self.split_into_sentences(clean_text)
+        sentences = self._sentence_spans(clean_text)
         if not sentences:
             return []
 
         chunks: list[DocumentChunkDTO] = []
-        current_chunk_sentences: list[str] = []
+        current_chunk_sentences: list[_Sentence] = []
         current_len = 0
         chunk_idx = 0
-        char_cursor = 0
 
         for sentence in sentences:
-            sentence_len = len(sentence) + 1  # Account for space
+            sentence_len = len(sentence.text) + 1  # Account for space
             if current_len + sentence_len > self.target_chunk_size and current_chunk_sentences:
-                chunk_text = " ".join(current_chunk_sentences).strip()
-                char_start = char_cursor
-                char_end = char_cursor + len(chunk_text)
+                chunk_text = " ".join(s.text for s in current_chunk_sentences)
+                char_start = current_chunk_sentences[0].start
+                char_end = current_chunk_sentences[-1].end
 
                 chunk_hash = hashlib.sha256(chunk_text.encode("utf-8")).hexdigest()[:8]
                 deterministic_id = (
@@ -151,28 +164,27 @@ class SentenceAwareChunker:
                     )
                 )
                 chunk_idx += 1
-                char_cursor = char_end
 
                 # Calculate overlap sentences
-                overlap_sentences: list[str] = []
+                overlap_sentences: list[_Sentence] = []
                 overlap_len = 0
                 for s in reversed(current_chunk_sentences):
-                    if overlap_len + len(s) + 1 <= self.chunk_overlap:
+                    if overlap_len + len(s.text) + 1 <= self.chunk_overlap:
                         overlap_sentences.insert(0, s)
-                        overlap_len += len(s) + 1
+                        overlap_len += len(s.text) + 1
                     else:
                         break
 
-                current_chunk_sentences = list(overlap_sentences)
-                current_len = sum(len(s) + 1 for s in current_chunk_sentences)
+                current_chunk_sentences = overlap_sentences
+                current_len = overlap_len
 
             current_chunk_sentences.append(sentence)
             current_len += sentence_len
 
         if current_chunk_sentences:
-            chunk_text = " ".join(current_chunk_sentences).strip()
-            char_start = char_cursor
-            char_end = char_cursor + len(chunk_text)
+            chunk_text = " ".join(s.text for s in current_chunk_sentences)
+            char_start = current_chunk_sentences[0].start
+            char_end = current_chunk_sentences[-1].end
             chunk_hash = hashlib.sha256(chunk_text.encode("utf-8")).hexdigest()[:8]
             deterministic_id = (
                 f"{project_id}_{document_id}_p{page_number}_c{chunk_idx}_{chunk_hash}"
