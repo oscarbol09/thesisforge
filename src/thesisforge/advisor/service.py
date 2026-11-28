@@ -97,7 +97,10 @@ class AdvisorService:
             return AdvisorStep.RESEARCH_QUESTION
         if not project.general_objective or not project.specific_objectives:
             return AdvisorStep.OBJECTIVES
-        if project.methodology.approach == ResearchApproach.CUANTITATIVO and not project.hypothesis:
+        if (
+            project.methodology.approach in (ResearchApproach.CUANTITATIVO, ResearchApproach.MIXTO)
+            and not project.hypothesis
+        ):
             return AdvisorStep.HYPOTHESIS
         if not project.methodology.design or not project.methodology.analysis_technique:
             return AdvisorStep.METHODOLOGY_DESIGN
