@@ -154,10 +154,10 @@ class ConsistencyMatrixEngine:
                 else (hypotheses[0] if hypotheses else None)
             )
 
-            # Check scale compatibility with test if quantitative
+            # Check scale compatibility for the quantitative component
             is_compat = True
             compat_note = "Compatible"
-            if approach == ResearchApproach.CUANTITATIVO and op_vars:
+            if approach in (ResearchApproach.CUANTITATIVO, ResearchApproach.MIXTO) and op_vars:
                 is_compat, compat_note = cls.check_scale_compatibility(op_vars, analysis_tech)
 
             rows.append(

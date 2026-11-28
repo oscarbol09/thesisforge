@@ -148,10 +148,10 @@ class MultiAgentJuryEngine:
                 )
             )
 
-        # 2. Hypothesis consistency in quantitative research
+        # 2. Hypothesis consistency for the quantitative component
         approach = project.methodology.approach if project.methodology else None
         design_str = (project.methodology.design if project.methodology else "").lower()
-        if approach == ResearchApproach.CUANTITATIVO:
+        if approach in (ResearchApproach.CUANTITATIVO, ResearchApproach.MIXTO):
             is_correlational_or_causal = any(
                 term in design_str
                 for term in ["correlacional", "causal", "experimental", "explicativo"]

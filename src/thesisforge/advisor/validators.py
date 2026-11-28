@@ -295,7 +295,7 @@ class MethodologyValidator:
     ) -> list[str]:
         """Validate variable operationalization matrix completeness."""
         issues: list[str] = []
-        if approach == ResearchApproach.CUANTITATIVO and variables:
+        if approach in (ResearchApproach.CUANTITATIVO, ResearchApproach.MIXTO) and variables:
             for v in variables:
                 v_name = getattr(v, "name", str(v))
                 indicators = getattr(v, "indicators", [])
@@ -313,7 +313,7 @@ class MethodologyValidator:
     ) -> list[str]:
         """Validate qualitative categorical matrix and coding definitions."""
         issues: list[str] = []
-        if approach == ResearchApproach.CUALITATIVO and categories:
+        if approach in (ResearchApproach.CUALITATIVO, ResearchApproach.MIXTO) and categories:
             for cat in categories:
                 cat_name = getattr(cat, "name", str(cat))
                 cat_def = getattr(cat, "definition", "")
