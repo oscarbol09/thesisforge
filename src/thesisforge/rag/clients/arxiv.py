@@ -16,7 +16,11 @@ from thesisforge.core.security import assert_safe_academic_url_async
 from thesisforge.exceptions import SSRFBlockedError
 from thesisforge.models import AcademicSearchResultDTO
 from thesisforge.rag.cache import LiteratureCache
-from thesisforge.rag.clients.base import BaseAcademicClient, _is_retryable_http_error
+from thesisforge.rag.clients.base import (
+    DEFAULT_ACADEMIC_USER_AGENT,
+    BaseAcademicClient,
+    _is_retryable_http_error,
+)
 
 logger = get_logger(__name__)
 
@@ -31,7 +35,7 @@ class ArxivClient(BaseAcademicClient):
         cache: LiteratureCache | None = None,
         timeout_seconds: float = 15.0,
         max_retries: int = 3,
-        user_agent: str = "ThesisForge/0.1.0 (https://github.com/oscarbol09/thesisforge; mailto:thesisforge@academic.org)",
+        user_agent: str = DEFAULT_ACADEMIC_USER_AGENT,
     ) -> None:
         super().__init__(
             base_url="https://export.arxiv.org/api/query",
@@ -46,6 +50,9 @@ class ArxivClient(BaseAcademicClient):
         query: str,
         limit: int = 10,
         category: str | None = None,
+        *,
+        year_start: int | None = None,
+        year_end: int | None = None,
         **kwargs: Any,
     ) -> list[AcademicSearchResultDTO]:
         """Search ArXiv preprints using keywords or category filters."""
@@ -53,7 +60,7 @@ class ArxivClient(BaseAcademicClient):
         if not clean_query:
             return []
 
-        cache_key = f"arxiv:{clean_query}:{limit}:{category}"
+        cache_key = f"arxiv:{clean_query}:{limit}:{category}:{year_start}:{year_end}"
         if self.cache:
             cached = await self.cache.get("arxiv", cache_key)
             if cached is not None and isinstance(cached, list):
@@ -62,6 +69,10 @@ class ArxivClient(BaseAcademicClient):
         search_expr = f"all:{clean_query}"
         if category:
             search_expr = f"cat:{category} AND all:{clean_query}"
+        if year_start is not None or year_end is not None:
+            start = f"{year_start or 1:04d}01010000"
+            end = f"{year_end or 9999:04d}12312359"
+            search_expr = f"({search_expr}) AND submittedDate:[{start} TO {end}]"
 
         params: dict[str, str | int] = {
             "search_query": search_expr,

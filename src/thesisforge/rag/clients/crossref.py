@@ -3,6 +3,7 @@
 from typing import Any
 from urllib.parse import quote
 
+from thesisforge import __version__
 from thesisforge.core.logging import get_logger
 from thesisforge.exceptions import SSRFBlockedError
 from thesisforge.models import AcademicSearchResultDTO
@@ -24,7 +25,7 @@ class CrossRefClient(BaseAcademicClient):
         super().__init__(
             base_url="https://api.crossref.org",
             timeout_seconds=timeout_seconds,
-            user_agent=f"ThesisForge/0.1.0 (https://github.com/oscarbol09/thesisforge; mailto:{mailto})",
+            user_agent=f"ThesisForge/{__version__} (https://github.com/oscarbol09/thesisforge; mailto:{mailto})",
         )
         self.mailto = mailto
         self.cache = cache
@@ -80,6 +81,9 @@ class CrossRefClient(BaseAcademicClient):
         self,
         query: str,
         limit: int = 10,
+        *,
+        year_start: int | None = None,
+        year_end: int | None = None,
         **kwargs: Any,
     ) -> list[AcademicSearchResultDTO]:
         """Search CrossRef catalog by title, keywords or author."""
@@ -87,17 +91,24 @@ class CrossRefClient(BaseAcademicClient):
         if not clean_query:
             return []
 
-        cache_key = f"crossref:search:{clean_query}:{limit}"
+        cache_key = f"crossref:search:{clean_query}:{limit}:{year_start}:{year_end}"
         if self.cache:
             cached = await self.cache.get("crossref", cache_key)
             if cached is not None and isinstance(cached, list):
                 return [AcademicSearchResultDTO.model_validate(item) for item in cached]
 
-        params = {
+        params: dict[str, str | int] = {
             "query": clean_query,
             "rows": min(limit, 50),
             "mailto": self.mailto,
         }
+        filters = []
+        if year_start is not None:
+            filters.append(f"from-pub-date:{year_start:04d}-01-01")
+        if year_end is not None:
+            filters.append(f"until-pub-date:{year_end:04d}-12-31")
+        if filters:
+            params["filter"] = ",".join(filters)
 
         try:
             data = await self.request_json(

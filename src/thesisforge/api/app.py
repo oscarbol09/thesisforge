@@ -134,6 +134,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             persist_directory=settings.rag.chroma_dir,
             is_memory=settings.environment == "test",
             embedding_provider=settings.rag.embedding_provider,
+            crossref_mailto=settings.crossref_mailto,
         )
         app.state.rag_resources = resources
         logger.info("Application startup complete. Database initialized.")
