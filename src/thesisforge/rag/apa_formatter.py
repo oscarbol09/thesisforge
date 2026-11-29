@@ -3,6 +3,15 @@
 import re
 
 from thesisforge.models import CitationDTO
+from thesisforge.rag.ieee_formatter import NAME_PARTICLES, _is_corporate_author
+
+_SPANISH_INSTITUTION_WORDS = {
+    "organización",
+    "organizaciones",
+    "universidad",
+    "instituto",
+    "ministerio",
+}
 
 
 def _parse_author_name(author_str: str) -> tuple[str, str]:
@@ -10,6 +19,11 @@ def _parse_author_name(author_str: str) -> tuple[str, str]:
     cleaned = author_str.strip()
     if not cleaned:
         return ("Anónimo", "")
+    if _is_corporate_author(cleaned) or (
+        "," not in cleaned
+        and _SPANISH_INSTITUTION_WORDS.intersection(re.findall(r"\b\w+\b", cleaned.casefold()))
+    ):
+        return (cleaned, "")
 
     if "," in cleaned:
         parts = [p.strip() for p in cleaned.split(",", 1)]
@@ -17,12 +31,11 @@ def _parse_author_name(author_str: str) -> tuple[str, str]:
         given = parts[1] if len(parts) > 1 else ""
     else:
         parts = cleaned.split()
-        if len(parts) == 1:
-            family = parts[0]
-            given = ""
-        else:
-            family = parts[-1]
-            given = " ".join(parts[:-1])
+        family_start = len(parts) - 1
+        while family_start > 1 and parts[family_start - 1].casefold() in NAME_PARTICLES:
+            family_start -= 1
+        family = " ".join(parts[family_start:])
+        given = " ".join(parts[:family_start])
 
     # Convert given name to initials if needed (e.g. "John Robert" -> "J. R.")
     initials_parts: list[str] = []

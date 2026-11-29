@@ -100,22 +100,12 @@ def extract_title_keyword(title: str | None) -> str:
     if not title or not title.strip():
         return "doc"
 
-    # Tokenize words
-    words = re.findall(r"\b[A-Za-z0-9]+\b", title)
-    for word in words:
-        clean_w = word.lower().strip()
-        if clean_w not in STOPWORDS and len(clean_w) >= 3 and not clean_w.isdigit():
-            slug = slugify_ascii(clean_w)
-            if slug:
-                return slug
-
-    # Fallback to first available token
-    for word in words:
-        slug = slugify_ascii(word)
-        if slug:
-            return slug
-
-    return "doc"
+    words = re.findall(r"[^\W_]+", unicodedata.normalize("NFC", title))
+    tokens = [slug for word in words if (slug := slugify_ascii(word))]
+    for token in tokens:
+        if len(token) >= 3 and token not in STOPWORDS and not token.isdigit():
+            return token
+    return tokens[0] if tokens else "doc"
 
 
 def generate_citekey(
@@ -126,7 +116,7 @@ def generate_citekey(
 ) -> str:
     """Generate standardized citekey (e.g. 'vaswani2017attention') with collision resolution."""
     author_slug = extract_first_author_lastname(authors)
-    year_slug = str(year) if year and 1800 <= year <= 2100 else "nodate"
+    year_slug = str(year) if year is not None and 1 <= year <= 2100 else "nodate"
     title_slug = extract_title_keyword(title)
 
     base_key = f"{author_slug}{year_slug}{title_slug}"
