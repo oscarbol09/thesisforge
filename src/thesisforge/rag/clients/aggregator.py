@@ -77,12 +77,26 @@ class AcademicSearchAggregator:
 
         if "arxiv" in enabled_sources:
             tasks.append(
-                asyncio.create_task(self.arxiv.search(clean_query, limit=limit_per_source))
+                asyncio.create_task(
+                    self.arxiv.search(
+                        clean_query,
+                        limit=limit_per_source,
+                        year_start=year_start,
+                        year_end=year_end,
+                    )
+                )
             )
 
         if "crossref" in enabled_sources:
             tasks.append(
-                asyncio.create_task(self.crossref.search(clean_query, limit=limit_per_source))
+                asyncio.create_task(
+                    self.crossref.search(
+                        clean_query,
+                        limit=limit_per_source,
+                        year_start=year_start,
+                        year_end=year_end,
+                    )
+                )
             )
 
         if "openalex" in enabled_sources:

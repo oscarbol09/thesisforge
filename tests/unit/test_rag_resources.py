@@ -199,7 +199,9 @@ async def test_request_resources_close_when_handler_fails(
         persist_directory: str,
         is_memory: bool,
         embedding_provider: str | None,
+        crossref_mailto: str,
     ) -> FakeResources:
+        assert crossref_mailto == settings.crossref_mailto
         resources = FakeResources(db_manager, persist_directory, is_memory, embedding_provider)
         created_resources.append(resources)
         return resources
@@ -260,8 +262,8 @@ async def test_resource_close_attempts_all_clients_and_vector_store(
     client_iterator = iter(clients)
     vector_store = FakeVectorStore()
 
-    def make_client(*, cache: object) -> FakeClient:
-        del cache
+    def make_client(*, cache: object, **settings: object) -> FakeClient:
+        del cache, settings
         return next(client_iterator)
 
     def make_vector_store(**kwargs: object) -> FakeVectorStore:
@@ -328,8 +330,9 @@ async def test_app_lifespan_closes_rag_resources_on_shutdown(
             persist_directory: str,
             is_memory: bool,
             embedding_provider: str,
+            crossref_mailto: str,
         ) -> None:
-            del db_manager, persist_directory, is_memory, embedding_provider
+            del db_manager, persist_directory, is_memory, embedding_provider, crossref_mailto
             self.closed = False
 
         async def close(self) -> None:

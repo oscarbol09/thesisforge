@@ -87,7 +87,7 @@ async def get_rag_service(
 
     resources: RAGServiceResources | None = getattr(connection.app.state, "rag_resources", None)
     if resources is not None and not resources.matches(
-        db, persist_directory, is_memory, embedding_provider
+        db, persist_directory, is_memory, embedding_provider, settings.crossref_mailto
     ):
         resources = None
 
@@ -98,6 +98,7 @@ async def get_rag_service(
             persist_directory=persist_directory,
             is_memory=is_memory,
             embedding_provider=embedding_provider,
+            crossref_mailto=settings.crossref_mailto,
         )
 
     try:
