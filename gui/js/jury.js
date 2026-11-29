@@ -35,7 +35,7 @@ function juryComponent() {
 
       this.isAuditing = true;
       try {
-        const report = await Alpine.store('app').api(`/api/jury/projects/${project.id}/audit`, {
+        const { report } = await Alpine.store('app').api(`/api/jury/projects/${project.id}/audit`, {
           method: 'POST'
         });
         this.latestReport = report;
