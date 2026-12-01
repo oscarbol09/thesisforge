@@ -231,7 +231,7 @@ class AdvisorService:
         """Process a specific interview step with AI feedback and state update."""
         project = await self.repo.get_project(project_id)
         form = form_data or {}
-        safe_input = self.quarantine_input(user_input)
+        clean_input = user_input.strip()
         system_prompt = ADVISOR_SYSTEM_PROMPT.format(academic_level=project.academic_level.value)
 
         # 1. Sync any passed form data immediately
@@ -240,25 +240,25 @@ class AdvisorService:
         ai_response: dict[str, Any] = {}
 
         if step == AdvisorStep.SETUP:
-            if safe_input and not project.title:
-                project.title = safe_input
+            if clean_input and not project.title:
+                project.title = clean_input
             ai_response = {
                 "message": f"Configuración inicial establecida para nivel '{project.academic_level.value}' y título '{project.title}'."
             }
 
         elif step == AdvisorStep.TOPIC_AND_AREA:
-            if safe_input and not project.topic:
-                project.topic = safe_input
+            if clean_input and not project.topic:
+                project.topic = clean_input
             ai_response = {
                 "message": f"Área '{project.area_of_study}' y tema '{project.topic}' registrados. Procedamos al planteamiento del problema."
             }
 
         elif step == AdvisorStep.PROBLEM_STATEMENT:
-            if safe_input:
+            if clean_input:
                 prompt = PROBLEM_FORMULATION_PROMPT.format(
                     area_of_study=project.area_of_study,
                     topic=project.topic,
-                    user_input=safe_input,
+                    user_input=self.quarantine_input(clean_input),
                     academic_level=project.academic_level.value,
                 )
                 try:
@@ -274,7 +274,7 @@ class AdvisorService:
                         extra={"error": str(e)},
                     )
                     if not project.research_problem:
-                        project.research_problem = safe_input
+                        project.research_problem = clean_input
                     ai_response = {
                         "critique": "Problema registrado directamente.",
                         "refined_problem": project.research_problem,
@@ -289,8 +289,8 @@ class AdvisorService:
                 }
 
         elif step == AdvisorStep.RESEARCH_QUESTION:
-            if safe_input and not project.research_question:
-                project.research_question = safe_input
+            if clean_input and not project.research_question:
+                project.research_question = clean_input
             issues = MethodologyValidator.validate_research_question(project.research_question)
             ai_response = {
                 "question": project.research_question,
@@ -302,7 +302,7 @@ class AdvisorService:
             }
 
         elif step == AdvisorStep.OBJECTIVES:
-            if safe_input and (not project.general_objective or not project.specific_objectives):
+            if clean_input and (not project.general_objective or not project.specific_objectives):
                 approach_val = (
                     project.methodology.approach.value
                     if project.methodology.approach
@@ -313,7 +313,7 @@ class AdvisorService:
                     research_question=project.research_question,
                     approach=approach_val,
                     academic_level=project.academic_level.value,
-                    user_input=safe_input,
+                    user_input=self.quarantine_input(clean_input),
                 )
                 try:
                     ai_response = await self.llm.complete_json(prompt, system_prompt=system_prompt)
@@ -326,7 +326,7 @@ class AdvisorService:
                 except Exception as e:
                     logger.warning("LLM objective extraction fallback.", extra={"error": str(e)})
                     if not project.general_objective:
-                        project.general_objective = safe_input
+                        project.general_objective = clean_input
                     ai_response = {"general_objective": project.general_objective}
 
             gen_issues = MethodologyValidator.validate_general_objective(
@@ -351,8 +351,8 @@ class AdvisorService:
                 ai_response["is_valid"] = len(all_obj_issues) == 0
 
         elif step == AdvisorStep.HYPOTHESIS:
-            if safe_input and not project.hypothesis:
-                project.hypothesis = safe_input
+            if clean_input and not project.hypothesis:
+                project.hypothesis = clean_input
             issues = MethodologyValidator.validate_hypothesis(
                 project.hypothesis, project.methodology.approach
             )
@@ -364,12 +364,12 @@ class AdvisorService:
             }
 
         elif step == AdvisorStep.METHODOLOGY_DESIGN:
-            if safe_input:
+            if clean_input:
                 prompt = METHODOLOGY_DESIGN_PROMPT.format(
                     academic_level=project.academic_level.value,
                     research_question=project.research_question,
                     general_objective=project.general_objective,
-                    user_input=safe_input,
+                    user_input=self.quarantine_input(clean_input),
                     approach=project.methodology.approach.value
                     if project.methodology.approach
                     else "cuantitativo",
@@ -414,7 +414,7 @@ class AdvisorService:
                 ai_response["is_valid"] = len(epistem_issues) == 0
 
         elif step == AdvisorStep.CONSISTENCY_AUDIT:
-            if safe_input:
+            if clean_input:
                 prompt = CONSISTENCY_AUDIT_PROMPT.format(
                     academic_level=project.academic_level.value,
                     title=project.title,
