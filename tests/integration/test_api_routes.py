@@ -3,7 +3,7 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from thesisforge.api.app import app
+from thesisforge.api.app import app, create_app
 from thesisforge.api.deps import get_db_manager
 from thesisforge.repository.database import DatabaseManager
 
@@ -78,3 +78,23 @@ async def test_project_crud_and_advisor_endpoints(override_db: DatabaseManager):
 
         del_resp = await client.delete(f"/api/projects/{project_id}")
         assert del_resp.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_delete_missing_project_keeps_the_error_contract(in_memory_db: DatabaseManager):
+    """A missing project is a 404 with the app-wide JSON body, not FastAPI's ``detail``.
+
+    ``ProjectRepository.delete_project`` raises ``ProjectNotFoundError`` when no
+    row matches, and ``create_app`` maps it to this body for every endpoint.
+    """
+    api = create_app()
+    api.dependency_overrides[get_db_manager] = lambda: in_memory_db
+    try:
+        transport = ASGITransport(app=api)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.delete("/api/projects/00000000-0000-0000-0000-000000000001")
+    finally:
+        api.dependency_overrides.clear()
+
+    assert resp.status_code == 404
+    assert resp.json()["error"] == "PROJECT_NOT_FOUND"
