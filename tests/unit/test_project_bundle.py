@@ -2,6 +2,8 @@
 
 import io
 import json
+import struct
+import tracemalloc
 import zipfile
 from pathlib import Path
 
@@ -365,3 +367,28 @@ async def test_import_unsigned_bundle_when_key_required_rejected(
             unsigned_bytes,
             verification_key="expected-signing-key",
         )
+
+
+@pytest.mark.asyncio
+async def test_import_forged_zip_headers_do_not_balloon_memory(
+    bundle_service: ProjectBundleService,
+) -> None:
+    """Entries whose headers understate their size are rejected without decompressing them whole."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", b"0" * (20 * 1024 * 1024))
+        zf.writestr("project.json", b"{}")
+    raw = bytearray(buffer.getvalue())
+    for signature, offset in ((b"PK\x03\x04", 22), (b"PK\x01\x02", 24)):
+        index = raw.index(signature)
+        raw[index + offset : index + offset + 4] = struct.pack("<I", 10)
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(ExportError):
+            await bundle_service.import_bundle_bytes(bytes(raw))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 15 * 1024 * 1024
