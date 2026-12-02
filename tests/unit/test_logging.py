@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sys
 
 from thesisforge.core.logging import (
     StructuredJsonFormatter,
@@ -59,6 +60,19 @@ def test_structured_json_formatter():
     assert parsed["message"] == "Execution started"
     assert parsed["custom_field"] == "custom_value"
     assert parsed["secret_dict"]["api_key"] == "[REDACTED]"
+
+
+def test_structured_json_formatter_includes_traceback():
+    """logger.exception() records must carry the traceback in the JSON payload."""
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        record = logging.LogRecord("t", logging.ERROR, __file__, 1, "failed", None, sys.exc_info())
+
+    payload = json.loads(StructuredJsonFormatter().format(record))
+
+    assert "ValueError: boom" in payload["exception"]
+    assert "Traceback" in payload["exception"]
 
 
 def test_get_logger():
