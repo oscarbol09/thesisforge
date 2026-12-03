@@ -19,6 +19,9 @@ from thesisforge.repository.project_repository import ProjectRepository
 
 logger = get_logger(__name__)
 
+MAX_ENTRY_BYTES = 15 * 1024 * 1024
+MAX_TOTAL_BYTES = 30 * 1024 * 1024
+
 
 class ProjectBundleManifest(BaseModel):
     """Integrity manifest for a .thesisforge portable research archive."""
@@ -136,15 +139,35 @@ class ProjectBundleService:
                     if ".." in info.filename or info.filename.startswith(("/", "\\")):
                         raise ExportError("Ruta de archivo no permitida en el paquete ZIP.")
                     # Prevent Zip-Bomb memory exhaustion
-                    if info.file_size > 15 * 1024 * 1024:
+                    if info.file_size > MAX_ENTRY_BYTES:
                         raise ExportError(
                             f"El archivo '{info.filename}' excede el límite de 15 MB descomprimidos."
                         )
                     total_uncompressed += info.file_size
-                    if total_uncompressed > 30 * 1024 * 1024:
+                    if total_uncompressed > MAX_TOTAL_BYTES:
                         raise ExportError(
                             "El tamaño total descomprimido del paquete excede el límite de 30 MB."
                         )
+
+                # Headers are attacker-controlled: enforce the limits on the bytes actually
+                # decompressed, reading in bounded steps (CWE-409).
+                remaining = MAX_TOTAL_BYTES
+
+                def read_entry(name: str) -> bytes:
+                    nonlocal remaining
+                    limit = min(MAX_ENTRY_BYTES, remaining)
+                    chunks: list[bytes] = []
+                    size = 0
+                    with zf.open(name) as fh:
+                        while chunk := fh.read(64 * 1024):
+                            size += len(chunk)
+                            if size > limit:
+                                raise ExportError(
+                                    f"El archivo '{name}' excede el límite de descompresión del paquete."
+                                )
+                            chunks.append(chunk)
+                    remaining -= size
+                    return b"".join(chunks)
 
                 file_list = zf.namelist()
                 if "manifest.json" not in file_list or "project.json" not in file_list:
@@ -152,7 +175,7 @@ class ProjectBundleService:
                         "El archivo no es un paquete .thesisforge válido (faltan manifest.json o project.json)."
                     )
 
-                manifest_raw = zf.read("manifest.json").decode("utf-8")
+                manifest_raw = read_entry("manifest.json").decode("utf-8")
                 manifest = ProjectBundleManifest.model_validate_json(manifest_raw)
 
                 # Validate format version compatibility
@@ -161,7 +184,7 @@ class ProjectBundleService:
                         f"Versión de formato no soportada en el paquete .thesisforge: '{manifest.format_version}'."
                     )
 
-                project_raw_bytes = zf.read("project.json")
+                project_raw_bytes = read_entry("project.json")
                 calculated_sha256 = hashlib.sha256(project_raw_bytes).hexdigest()
 
                 if calculated_sha256 != manifest.project_sha256:
@@ -238,7 +261,7 @@ class ProjectBundleService:
                 for section in project.sections:
                     sec_filename = f"sections/{section.chapter_number:02d}_{section.section_id}.md"
                     if sec_filename in file_list:
-                        sec_raw = zf.read(sec_filename).decode("utf-8")
+                        sec_raw = read_entry(sec_filename).decode("utf-8")
                         if sec_raw != (section.content or ""):
                             raise ExportError(
                                 f"Incoherencia de contenido en sección: '{sec_filename}' "
