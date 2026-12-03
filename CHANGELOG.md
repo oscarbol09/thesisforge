@@ -73,6 +73,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
   - Actualización atómica de citas en `project.validated_citations` al reindexar documentos existentes.
 
 ### Fixed
+- Exportar DOCX con el año vacío ya no devuelve 422; Calibri y Arial se exportan a 11 pt; Ajustes conserva el modelo personalizado guardado; al borrar todos los instrumentos en el asesor también se borran del proyecto (parte de #78).
 - **Preservación de Estado y Progresión en Asesor Metodológico (`src/thesisforge/advisor/service.py`):**
   - Corregido el bug que devolvía al usuario a la Sección 3 tras guardar entradas, preservando íntegramente los campos de hipótesis, operacionalización de variables y categorías cualitativas.
 - **Conformidad CI / Quality Gate (`.github/workflows/ci.yml`):**

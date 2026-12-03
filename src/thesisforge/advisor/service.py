@@ -217,7 +217,8 @@ class AdvisorService:
             if raw_m_val is not None:
                 setattr(project.methodology, m_attr, str(raw_m_val).strip())
 
-        inst_val = meth_dict.get("instruments") or form.get("instruments")
+        # An explicit empty list clears the saved instruments, so no `or` fallback here.
+        inst_val = meth_dict.get("instruments", form.get("instruments"))
         if inst_val is not None and isinstance(inst_val, list):
             project.methodology.instruments = [str(i).strip() for i in inst_val if str(i).strip()]
 
