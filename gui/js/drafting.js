@@ -4,7 +4,9 @@
  */
 
 function draftingComponent() {
-  return {
+  let projectRevision = 0;
+  const isCurrent = (id, revision) => projectRevision === revision && Alpine.store('app').activeProject?.id === id;
+  const initialState = () => ({
     sections: [],
     selectedSectionId: null,
     selectedSection: null,
@@ -19,17 +21,28 @@ function draftingComponent() {
     isApproving: false,
     isInitializing: false,
     wsSocket: null,
+  });
+  return { ...initialState(),
 
     async init() {
+      this.$watch('$store.app.activeProject?.id', (id, previousId) => {
+        if (id === previousId) return;
+        projectRevision += 1;
+        this.selectSection(null);
+        Object.assign(this, initialState());
+        return this.loadSections();
+      });
       await this.loadSections();
     },
 
     async loadSections() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       try {
         const data = await Alpine.store('app').api(`/api/drafting/projects/${project.id}/sections`);
+        if (!isCurrent(project.id, revision)) return;
         this.sections = data || [];
         
         if (this.sections.length > 0 && !this.selectedSectionId) {
@@ -39,27 +52,30 @@ function draftingComponent() {
           if (found) this.selectSection(found.section_id);
         }
       } catch (err) {
-        this.sections = [];
+        if (isCurrent(project.id, revision)) this.sections = [];
       }
     },
 
     async initializeOutline() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isInitializing = true;
       try {
         const sections = await Alpine.store('app').api(`/api/drafting/projects/${project.id}/initialize`, { method: 'POST' });
+        if (!isCurrent(project.id, revision)) return;
         this.sections = sections || [];
         Alpine.store('app').toast('success', 'Esquema Inicializado', `Se generaron ${this.sections.length} secciones en 5 capítulos.`);
         await Alpine.store('app').refreshActiveProject();
+        if (!isCurrent(project.id, revision)) return;
         if (this.sections.length > 0) {
           this.selectSection(this.sections[0].section_id);
         }
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isInitializing = false;
+        if (isCurrent(project.id, revision)) this.isInitializing = false;
       }
     },
 
@@ -104,6 +120,7 @@ function draftingComponent() {
 
     async saveDraftContent() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project || !this.selectedSectionId) return;
 
       this.isSaving = true;
@@ -115,13 +132,14 @@ function draftingComponent() {
             user_feedback: this.userFeedback || null,
           })
         });
+        if (!isCurrent(project.id, revision)) return;
 
         Alpine.store('app').toast('success', 'Borrador Guardado', `Se guardaron ${updated.word_count} palabras.`);
         await this.loadSections();
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isSaving = false;
+        if (isCurrent(project.id, revision)) this.isSaving = false;
       }
     },
 
@@ -150,6 +168,7 @@ function draftingComponent() {
         this.wsSocket = ws;
 
         ws.onopen = () => {
+          if (this.wsSocket !== ws) return;
           ws.send(JSON.stringify({
             action: 'generate',
             user_instructions: this.userInstructions || '',
@@ -157,6 +176,7 @@ function draftingComponent() {
         };
 
         ws.onmessage = (event) => {
+          if (this.wsSocket !== ws) return;
           try {
             const data = JSON.parse(event.data);
             if (data.event === 'token') {
@@ -179,6 +199,7 @@ function draftingComponent() {
         };
 
         ws.onerror = (err) => {
+          if (this.wsSocket !== ws) return;
           console.error('WebSocket Error:', err);
           Alpine.store('app').toast('error', 'Error de Conexión', 'No se pudo mantener la conexión WebSocket.');
           this.isStreaming = false;
@@ -186,6 +207,7 @@ function draftingComponent() {
         };
 
         ws.onclose = () => {
+          if (this.wsSocket !== ws) return;
           this.isStreaming = false;
           this.wsSocket = null;
         };
@@ -199,6 +221,7 @@ function draftingComponent() {
 
     async approveSection() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project || !this.selectedSectionId) return;
 
       this.isApproving = true;
@@ -206,6 +229,7 @@ function draftingComponent() {
         await Alpine.store('app').api(`/api/drafting/projects/${project.id}/sections/${this.selectedSectionId}/approve`, {
           method: 'POST'
         });
+        if (!isCurrent(project.id, revision)) return;
 
         Alpine.store('app').toast('success', 'Sección Aprobada', 'Sección aprobada y resumen consolidado en la memoria jerárquica.');
         await this.loadSections();
@@ -213,7 +237,7 @@ function draftingComponent() {
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isApproving = false;
+        if (isCurrent(project.id, revision)) this.isApproving = false;
       }
     },
 

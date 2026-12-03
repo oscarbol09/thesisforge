@@ -5,7 +5,9 @@
  */
 
 function advisorComponent() {
-  return {
+  let projectRevision = 0;
+  const isCurrent = (id, revision) => projectRevision === revision && Alpine.store('app').activeProject?.id === id;
+  const initialState = () => ({
     statusData: null,
     currentStep: 'setup',
     isLoadingStatus: false,
@@ -51,6 +53,8 @@ function advisorComponent() {
         ]
       }
     },
+  });
+  return { ...initialState(),
 
     stepLabels: {
       setup: '1. Inicialización',
@@ -77,6 +81,12 @@ function advisorComponent() {
     },
 
     async init() {
+      this.$watch('$store.app.activeProject?.id', (id, previousId) => {
+        if (id === previousId) return;
+        projectRevision += 1;
+        Object.assign(this, initialState());
+        return this.loadAdvisorStatus(false);
+      });
       await this.loadAdvisorStatus(false);
     },
 
@@ -87,11 +97,13 @@ function advisorComponent() {
 
     async loadAdvisorStatus(preserveCurrentStep = true) {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isLoadingStatus = true;
       try {
         const data = await Alpine.store('app').api(`/api/advisor/${project.id}/status`);
+        if (!isCurrent(project.id, revision)) return;
         this.statusData = data;
         
         // Only set currentStep from server on initial load or if not explicitly navigating
@@ -167,7 +179,7 @@ function advisorComponent() {
       } catch (err) {
         console.error('Error loading advisor status:', err);
       } finally {
-        this.isLoadingStatus = false;
+        if (isCurrent(project.id, revision)) this.isLoadingStatus = false;
       }
     },
 
@@ -246,6 +258,7 @@ function advisorComponent() {
 
     async processCurrentStep() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isProcessingStep = true;
@@ -283,12 +296,15 @@ function advisorComponent() {
           method: 'POST',
           body: JSON.stringify(payload)
         });
+        if (!isCurrent(project.id, revision)) return;
 
         this.advisorResponse = result.ai_analysis?.message || result.advisor_response || result.message || 'Paso validado y guardado correctamente.';
         Alpine.store('app').toast('success', 'Paso Guardado', `Ficha actualizada: ${this.stepLabels[this.currentStep]}`);
         
         await Alpine.store('app').refreshActiveProject();
+        if (!isCurrent(project.id, revision)) return;
         await this.loadAdvisorStatus(true);
+        if (!isCurrent(project.id, revision)) return;
         
         // Auto-advance to next step if returned
         if (result.next_step && result.next_step !== this.currentStep) {
@@ -298,29 +314,33 @@ function advisorComponent() {
       } catch (err) {
         // Error toast handled by api()
       } finally {
-        this.isProcessingStep = false;
+        if (isCurrent(project.id, revision)) this.isProcessingStep = false;
       }
     },
 
     async approveMethodology() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isApproving = true;
       try {
         await Alpine.store('app').api(`/api/advisor/${project.id}/approve`, { method: 'POST' });
+        if (!isCurrent(project.id, revision)) return;
         Alpine.store('app').toast('success', 'Metodología Aprobada', 'El proyecto avanzó con éxito a la Fase 2: Literatura & RAG.');
         await Alpine.store('app').refreshActiveProject();
+        if (!isCurrent(project.id, revision)) return;
         Alpine.store('app').activeTab = 'literature';
       } catch (err) {
         // Error toast handled by api()
       } finally {
-        this.isApproving = false;
+        if (isCurrent(project.id, revision)) this.isApproving = false;
       }
     },
 
     async requestAssistedDraft(component) {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
       if (!this.formData.title && !project.title) {
         Alpine.store('app').toast('warning', 'Prerrequisito Faltante', 'Define primero el título o área de investigación antes de solicitar la redacción asistida.');
@@ -341,6 +361,7 @@ function advisorComponent() {
             auto_apply: true,
           })
         });
+        if (!isCurrent(project.id, revision)) return;
 
         if (component === 'justification' && result.draft_text) {
           this.formData.justification = result.draft_text;
@@ -358,7 +379,7 @@ function advisorComponent() {
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isAssistingDraft = false;
+        if (isCurrent(project.id, revision)) this.isAssistingDraft = false;
       }
     },
 
@@ -375,6 +396,7 @@ function advisorComponent() {
       }
 
       const progressPct = this.statusData?.progress_percentage || 0;
+      const audit = this.statusData?.audit;
       const allSteps = ['setup', 'topic_and_area', 'problem_statement', 'research_question', 'objectives', 'hypothesis', 'methodology_design', 'consistency_audit', 'approved'];
       const approach = this.formData.methodology.approach || 'cuantitativo';
 
@@ -579,7 +601,7 @@ function advisorComponent() {
                           <span>⚖️ Regla de Oro de los Objetivos:</span>
                         </div>
                         <p class="text-[11px] leading-relaxed text-blue-800 dark:text-blue-400">
-                          El <strong>Objetivo General</strong> debe ser la traducción isomórfica exacta de la <strong>Pregunta Principal</strong> en verbo infinitivo ($OG \equiv PG$). Los <strong>Objetivos Específicos</strong> expresan metas de conocimiento secuenciales (Diagnóstica → Diseño/Intervención → Evaluación), nunca tareas del cronograma ('revisar libros', 'aplicar encuestas').
+                          El <strong>Objetivo General</strong> debe ser la traducción isomórfica exacta de la <strong>Pregunta Principal</strong> en verbo infinitivo (OG ≡ PG). Los <strong>Objetivos Específicos</strong> expresan metas de conocimiento secuenciales (Diagnóstica → Diseño/Intervención → Evaluación), nunca tareas del cronograma ('revisar libros', 'aplicar encuestas').
                         </p>
                       </div>
 
@@ -921,28 +943,14 @@ function advisorComponent() {
                   <!-- Step 8: Consistency Audit -->
                   ${this.currentStep === 'consistency_audit' ? `
                     <div class="space-y-4">
-                      <div class="p-4 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-[var(--text-secondary)] space-y-2">
-                        <p class="font-semibold text-blue-900 dark:text-blue-300">Auditoría Algorítmica de Congruencia Metodológica (6 Pilares):</p>
-                        <p>El motor valida que el objetivo general responda a la pregunta rectoral, que los objetivos específicos guíen las fases empíricas, que las hipótesis se alineen a las variables declaradas y que los instrumentos correspondan a la escala y enfoque seleccionado.</p>
-                      </div>
-
                       <div class="space-y-2 text-xs">
-                        <div class="flex items-center justify-between p-3 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                          <span>1. Pregunta Rectoral vs. Objetivo General</span>
-                          <span class="badge badge-success">Alineado Bloom</span>
-                        </div>
-                        <div class="flex items-center justify-between p-3 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                          <span>2. Enfoque Metodológico vs. Paradigma Epistemológico</span>
-                          <span class="badge badge-success">Congruente</span>
-                        </div>
-                        <div class="flex items-center justify-between p-3 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                          <span>3. Hipótesis / Supuestos vs. Variables / Categorías</span>
-                          <span class="badge badge-note">Contrastable</span>
-                        </div>
-                        <div class="flex items-center justify-between p-3 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                          <span>4. Técnicas e Instrumentos vs. Objetivos Específicos</span>
-                          <span class="badge badge-success">Verificable</span>
-                        </div>
+                        ${audit ? `
+                          <p class="badge ${audit.is_consistent ? 'badge-success' : 'badge-major'}">
+                            ${audit.is_consistent ? 'Congruente' : 'Requiere revisión'} · ${Number(audit.score)}/100
+                          </p>
+                          <ul class="list-disc space-y-1 pl-5">${audit.issues.map(issue =>
+                            `<li>${issue.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</li>`).join('')}</ul>
+                        ` : '<p>Auditoría aún no disponible.</p>'}
                       </div>
                     </div>
                   ` : ''}
