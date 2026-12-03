@@ -72,7 +72,9 @@ class StructuredJsonFormatter(logging.Formatter):
             "message": sanitize_log_message(record.getMessage()),
         }
 
-        if record.exc_info and record.exc_text:
+        if record.exc_info and not record.exc_text:
+            record.exc_text = self.formatException(record.exc_info)
+        if record.exc_text:
             log_payload["exception"] = sanitize_log_message(record.exc_text)
 
         # Include structured extra fields if provided
