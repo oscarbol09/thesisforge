@@ -34,7 +34,12 @@ function exportComponent() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(this.options),
+          body: JSON.stringify({
+            ...this.options,
+            // An emptied number input leaves "", which the API rejects.
+            year: Number(this.options.year) || null,
+            font_size_pt: this.options.font_name === 'Times New Roman' ? 12 : 11,
+          }),
         });
 
         if (!response.ok) {
