@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from thesisforge.api.deps import get_keystore_repository
 from thesisforge.core.auth import get_current_owner
-from thesisforge.core.logging import get_logger
+from thesisforge.core.logging import get_logger, sanitize_log_message
 from thesisforge.llm.router import LLMRouter
 from thesisforge.repository.keystore_repository import SecureKeyStoreRepository
 
@@ -174,6 +174,6 @@ async def test_llm_connection(
         )
         return TestConnectionResponse(
             status="error",
-            message=f"Error al conectar con '{clean_model}': {str(exc)}",
+            message=sanitize_log_message(f"Error al conectar con '{clean_model}': {exc}"),
             latency_ms=latency,
         )
