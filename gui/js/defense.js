@@ -4,33 +4,46 @@
  */
 
 function defenseComponent() {
-  return {
+  let projectRevision = 0;
+  const isCurrent = (id, revision) => projectRevision === revision && Alpine.store('app').activeProject?.id === id;
+  const initialState = () => ({
     activeSession: null,
     studentAnswer: '',
     isStarting: false,
     isSubmittingTurn: false,
+  });
+  return { ...initialState(),
 
     async init() {
+      this.$watch('$store.app.activeProject?.id', (id, previousId) => {
+        if (id === previousId) return;
+        projectRevision += 1;
+        Object.assign(this, initialState());
+        return this.loadActiveSession();
+      });
       await this.loadActiveSession();
     },
 
     async loadActiveSession() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       try {
         const sessions = await Alpine.store('app').api(`/api/defense/projects/${project.id}/sessions`, { silent: true });
+        if (!isCurrent(project.id, revision)) return;
         if (sessions && sessions.length > 0) {
           // Take the most recent session
           this.activeSession = sessions[0];
         }
       } catch (err) {
-        this.activeSession = null;
+        if (isCurrent(project.id, revision)) this.activeSession = null;
       }
     },
 
     async startDefense() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isStarting = true;
@@ -39,18 +52,21 @@ function defenseComponent() {
           method: 'POST',
           body: JSON.stringify({ force_new: Boolean(this.activeSession) })
         });
+        if (!isCurrent(project.id, revision)) return;
         this.activeSession = session;
         this.studentAnswer = '';
         Alpine.store('app').toast('success', 'Defensa Iniciada', 'El tribunal ha formulado la primera pregunta de sustentación.');
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isStarting = false;
+        if (isCurrent(project.id, revision)) this.isStarting = false;
       }
     },
 
     async submitAnswer() {
-      if (!this.activeSession || !this.studentAnswer.trim()) return;
+      const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
+      if (!project || !this.activeSession || !this.studentAnswer.trim()) return;
 
       this.isSubmittingTurn = true;
       try {
@@ -61,6 +77,7 @@ function defenseComponent() {
             student_answer: this.studentAnswer.trim()
           })
         });
+        if (!isCurrent(project.id, revision)) return;
 
         this.activeSession = updated;
         this.studentAnswer = '';
@@ -69,7 +86,7 @@ function defenseComponent() {
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isSubmittingTurn = false;
+        if (isCurrent(project.id, revision)) this.isSubmittingTurn = false;
       }
     },
 
