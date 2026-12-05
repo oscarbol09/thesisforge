@@ -14,6 +14,8 @@ SECRET_PATTERNS = [
     re.compile(r"(ghp_[a-zA-Z0-9]{36,})", re.IGNORECASE),
     re.compile(r"(gho_[a-zA-Z0-9]{36,})", re.IGNORECASE),
     re.compile(r"(AIza[0-9A-Za-z-_]{35})", re.IGNORECASE),
+    re.compile(r"(gsk_[a-zA-Z0-9]{20,})", re.IGNORECASE),
+    re.compile(r"(nvapi-[a-zA-Z0-9_-]{20,})", re.IGNORECASE),
     re.compile(r"(Bearer\s+)[a-zA-Z0-9_\-\.]{20,}", re.IGNORECASE),
     re.compile(r"(keyvault:[a-zA-Z0-9_\-\+=]{20,})", re.IGNORECASE),
 ]
@@ -111,7 +113,8 @@ class StructuredJsonFormatter(logging.Formatter):
                 else:
                     log_payload[key] = value
 
-        return json.dumps(log_payload, ensure_ascii=False)
+        # Non-JSON extras (Path, exceptions) are stringified and redacted like other strings.
+        return json.dumps(log_payload, ensure_ascii=False, default=sanitize_log_message)
 
 
 def get_logger(name: str = "thesisforge", level: int = logging.INFO) -> logging.Logger:
