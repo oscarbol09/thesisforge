@@ -3,6 +3,7 @@
 import fitz
 import pytest
 
+from thesisforge.exceptions import ProjectNotFoundError
 from thesisforge.models import (
     AcademicLevel,
     ProjectPhase,
@@ -171,3 +172,45 @@ async def test_rag_add_citation_to_project(in_memory_db: DatabaseManager):
     updated_proj = await repo.get_project("proj-rag-test-03")
     assert len(updated_proj.validated_citations) == 1
     assert updated_proj.validated_citations[0].title == cit.title
+
+
+RAG_CALLS = [
+    ("query_relevant_chunks", {"query": "tamaño de la muestra"}),
+    ("verify_claim", {"claim": "El RAG reduce las alucinaciones."}),
+    ("rebuild_chroma_from_sqlite", {}),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("method_name", "kwargs"), RAG_CALLS)
+async def test_rag_methods_raise_for_nonexistent_project(
+    in_memory_db: DatabaseManager, method_name: str, kwargs: dict[str, str]
+):
+    """A project_id that does not exist must raise ProjectNotFoundError."""
+    repo = ProjectRepository(in_memory_db, "owner_a")
+    rag_service = RAGService(db_manager=in_memory_db, project_repo=repo, is_memory=True)
+
+    with pytest.raises(ProjectNotFoundError):
+        await getattr(rag_service, method_name)(project_id="proj-does-not-exist", **kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("method_name", "kwargs"), RAG_CALLS)
+async def test_rag_methods_isolate_projects_between_owners(
+    in_memory_db: DatabaseManager, method_name: str, kwargs: dict[str, str]
+):
+    """A project owned by owner_a must be invisible to a service scoped to owner_b."""
+    repo_a = ProjectRepository(in_memory_db, "owner_a")
+    await repo_a.create_project(
+        ProjectStateDTO(
+            id="proj-secret-a",
+            title="Proyecto privado",
+            academic_level=AcademicLevel.PREGRADO,
+            phase=ProjectPhase.CONTEXT,
+        )
+    )
+    repo_b = ProjectRepository(in_memory_db, "owner_b")
+    rag_service_b = RAGService(db_manager=in_memory_db, project_repo=repo_b, is_memory=True)
+
+    with pytest.raises(ProjectNotFoundError):
+        await getattr(rag_service_b, method_name)(project_id="proj-secret-a", **kwargs)

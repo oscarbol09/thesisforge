@@ -11,6 +11,7 @@ import thesisforge.api.app as app_module
 from thesisforge.api.app import create_app
 from thesisforge.api.deps import get_db_manager, get_key_vault, get_keystore_repository
 from thesisforge.config import AppSettings, get_settings
+from thesisforge.core.auth import get_current_owner
 from thesisforge.core.security import LocalKeyVault
 from thesisforge.models import AcademicLevel, ProjectPhase, ProjectStateDTO
 from thesisforge.repository.database import DatabaseManager
@@ -254,3 +255,71 @@ async def test_api_ssrf_blocked_error_returns_403(
             body = resp.json()
             assert body["error"] == "SSRF_BLOCKED"
             assert "Host no autorizado" in body["message"]
+
+
+LITERATURE_RAG_ENDPOINTS = [
+    ("/api/literature/query-context", {"query": "modelos RAG"}),
+    ("/api/literature/verify-claim", {"claim": "Los modelos RAG reducen las alucinaciones."}),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("url", "payload"), LITERATURE_RAG_ENDPOINTS)
+async def test_api_rag_endpoints_return_404_for_nonexistent_project(
+    in_memory_db: DatabaseManager,
+    vault: LocalKeyVault,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    payload: dict[str, str],
+):
+    """A project_id that does not exist must produce 404, not 200."""
+    monkeypatch.setattr(app_module, "get_db_manager", lambda: in_memory_db)
+    app = create_app()
+    app.dependency_overrides[get_db_manager] = lambda: in_memory_db
+    app.dependency_overrides[get_key_vault] = lambda: vault
+
+    transport = ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        response = await client.post(url, json={"project_id": "proj-does-not-exist", **payload})
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "PROJECT_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("url", "payload"), LITERATURE_RAG_ENDPOINTS)
+async def test_api_rag_endpoints_return_404_for_other_owners_project(
+    in_memory_db: DatabaseManager,
+    vault: LocalKeyVault,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    payload: dict[str, str],
+):
+    """owner_b must get 404 for a project that belongs to owner_a."""
+    monkeypatch.setattr(app_module, "get_db_manager", lambda: in_memory_db)
+    app = create_app()
+    app.dependency_overrides[get_db_manager] = lambda: in_memory_db
+    app.dependency_overrides[get_key_vault] = lambda: vault
+    app.dependency_overrides[get_current_owner] = lambda: "owner_b"
+
+    await ProjectRepository(in_memory_db, "owner_a").create_project(
+        ProjectStateDTO(
+            id="proj-secret-a",
+            title="Proyecto privado",
+            academic_level=AcademicLevel.PREGRADO,
+            phase=ProjectPhase.CONTEXT,
+        )
+    )
+
+    transport = ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        response = await client.post(url, json={"project_id": "proj-secret-a", **payload})
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "PROJECT_NOT_FOUND"
