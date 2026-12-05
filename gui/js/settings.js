@@ -89,25 +89,8 @@ function settingsComponent() {
 
     syncModelSelection() {
       const currentModel = Alpine.store('app').settings.default_model;
-      const modelInfo = this.selectedModelInfo;
-
-      if (!modelInfo && currentModel && currentModel.trim()) {
-        // Current model is custom or not in provider catalog
-        const modelsForProv = this.availableModels;
-        const belongsToProvider = modelsForProv.some((m) => m.id === currentModel);
-        if (!belongsToProvider && modelsForProv.length > 0) {
-          // Auto select recommended model for this provider
-          const rec = typeof getRecommendedModelForProvider === 'function'
-            ? getRecommendedModelForProvider(this.currentProvider)
-            : modelsForProv[0].id;
-          Alpine.store('app').settings.default_model = rec;
-          this.isCustomModel = false;
-        } else if (!belongsToProvider) {
-          this.isCustomModel = true;
-        }
-      } else {
-        this.isCustomModel = false;
-      }
+      // A saved ID outside the catalog is the user's custom model: keep it.
+      this.isCustomModel = Boolean(currentModel && currentModel.trim() && !this.selectedModelInfo);
     },
 
     onProviderChange(newProvider) {
@@ -134,8 +117,9 @@ function settingsComponent() {
           const el = document.getElementById('settings-custom-model-input');
           if (el) el.focus();
         });
-      } else {
-        this.syncModelSelection();
+      } else if (!this.selectedModelInfo && this.availableModels.length > 0) {
+        // Going back to the catalog is an explicit request to drop the custom ID.
+        this.onModelChange(getRecommendedModelForProvider(this.currentProvider));
       }
     },
 

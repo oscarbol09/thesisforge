@@ -1,0 +1,60 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+function load(file, factory, globals) {
+  const source = readFileSync(resolve(__dirname, '../../gui/js', file), 'utf8');
+  const context = vm.createContext(globals);
+  vm.runInContext(source, context);
+  return vm.runInContext(`${factory}()`, context);
+}
+
+test('downloadDocx sends a null year and 11 pt for Calibri', async () => {
+  let body;
+  const app = { activeProject: { id: 'p1' }, toast() {} };
+  const component = load('export.js', 'exportComponent', {
+    Alpine: { store: () => app },
+    fetch: async (path, options) => {
+      body = JSON.parse(options.body);
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  component.options.year = '';
+  component.options.font_name = 'Calibri';
+
+  await component.downloadDocx();
+
+  assert.equal(body.year, null);
+  assert.equal(body.font_size_pt, 11);
+});
+
+test('a saved custom model survives sync and is replaced only on return to the catalog', () => {
+  const settings = { default_provider: 'openai', default_model: 'my/custom-model' };
+  const catalog = [{ id: 'listed', recommended: true }];
+  const component = load('settings.js', 'settingsComponent', {
+    Alpine: { store: () => ({ settings }) },
+    getModelsForProvider: () => catalog,
+    findModelDetails: (provider, id) => catalog.find((m) => m.id === id) || null,
+    getRecommendedModelForProvider: () => 'listed',
+  });
+
+  component.syncModelSelection();
+  assert.equal(settings.default_model, 'my/custom-model');
+  assert.equal(component.isCustomModel, true);
+
+  component.toggleCustomModel();
+  assert.equal(settings.default_model, 'listed');
+  assert.equal(component.isCustomModel, false);
+});
+
+test('clearing every instrument empties the instruments list', () => {
+  const component = load('advisor.js', 'advisorComponent', {});
+  component.formData.methodology.instruments = ['Encuesta: old'];
+  component.formData.methodology.technique_instrument_pairs = [{ technique: 'Encuesta', instrument: '' }];
+
+  component.syncInstrumentsFromPairs();
+
+  assert.equal(component.formData.methodology.instruments.length, 0);
+});

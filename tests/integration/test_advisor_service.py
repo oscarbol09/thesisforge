@@ -145,3 +145,16 @@ async def test_qualitative_interview_progression_skips_hypothesis(
     assert AdvisorStep.HYPOTHESIS.value in status_info["skipped_steps"]
     assert status_info["can_advance"] is True
     assert status_info["progress_percentage"] == 100
+
+
+def test_empty_instruments_list_clears_saved_instruments():
+    """The SPA sends [] after the user deletes every instrument."""
+    project = ProjectStateDTO(title="Proyecto de prueba")
+    project.methodology.instruments = ["Encuesta: cuestionario"]
+    service = AdvisorService(project_repo=None, llm_router=None)  # type: ignore[arg-type]
+
+    service._sync_form_data_to_project(project, {"methodology": {}})
+    assert project.methodology.instruments == ["Encuesta: cuestionario"]
+
+    service._sync_form_data_to_project(project, {"methodology": {"instruments": []}})
+    assert project.methodology.instruments == []
