@@ -4,33 +4,46 @@
  */
 
 function juryComponent() {
-  return {
+  let projectRevision = 0;
+  const isCurrent = (id, revision) => projectRevision === revision && Alpine.store('app').activeProject?.id === id;
+  const initialState = () => ({
     latestReport: null,
     evaluationHistory: [],
     isAuditing: false,
     isLoadingReport: false,
+  });
+  return { ...initialState(),
 
     async init() {
+      this.$watch('$store.app.activeProject?.id', (id, previousId) => {
+        if (id === previousId) return;
+        projectRevision += 1;
+        Object.assign(this, initialState());
+        return this.loadLatestReport();
+      });
       await this.loadLatestReport();
     },
 
     async loadLatestReport() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isLoadingReport = true;
       try {
         const report = await Alpine.store('app').api(`/api/jury/projects/${project.id}/evaluations/latest`, { silent: true });
+        if (!isCurrent(project.id, revision)) return;
         this.latestReport = report || null;
       } catch (err) {
-        this.latestReport = null;
+        if (isCurrent(project.id, revision)) this.latestReport = null;
       } finally {
-        this.isLoadingReport = false;
+        if (isCurrent(project.id, revision)) this.isLoadingReport = false;
       }
     },
 
     async runJuryAudit() {
       const project = Alpine.store('app').activeProject;
+      const revision = projectRevision;
       if (!project) return;
 
       this.isAuditing = true;
@@ -38,13 +51,14 @@ function juryComponent() {
         const { report } = await Alpine.store('app').api(`/api/jury/projects/${project.id}/audit`, {
           method: 'POST'
         });
+        if (!isCurrent(project.id, revision)) return;
         this.latestReport = report;
         Alpine.store('app').toast('success', 'Auditoría Completada', `El tribunal emitió el dictamen: ${this.getVerdictLabel(report.verdict)}.`);
         await Alpine.store('app').refreshActiveProject();
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        this.isAuditing = false;
+        if (isCurrent(project.id, revision)) this.isAuditing = false;
       }
     },
 
