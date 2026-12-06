@@ -64,9 +64,9 @@ function defenseComponent() {
     },
 
     async submitAnswer() {
-      const project = Alpine.store('app').activeProject;
+      const projectId = Alpine.store('app').activeProject?.id;
       const revision = projectRevision;
-      if (!project || !this.activeSession || !this.studentAnswer.trim()) return;
+      if (!this.activeSession || !this.studentAnswer.trim()) return;
 
       this.isSubmittingTurn = true;
       try {
@@ -77,7 +77,7 @@ function defenseComponent() {
             student_answer: this.studentAnswer.trim()
           })
         });
-        if (!isCurrent(project.id, revision)) return;
+        if (!isCurrent(projectId, revision)) return;
 
         this.activeSession = updated;
         this.studentAnswer = '';
@@ -86,7 +86,7 @@ function defenseComponent() {
       } catch (err) {
         // Error toast handled in api()
       } finally {
-        if (isCurrent(project.id, revision)) this.isSubmittingTurn = false;
+        if (isCurrent(projectId, revision)) this.isSubmittingTurn = false;
       }
     },
 
