@@ -160,13 +160,14 @@ function draftingComponent() {
           try {
             const data = JSON.parse(event.data);
             if (data.event === 'token') {
-              this.streamingTokens += data.token;
+              this.streamingTokens += data.data ?? data.token ?? '';
               this.editorContent = this.streamingTokens;
             } else if (data.event === 'complete') {
-              this.editorContent = data.content || this.streamingTokens;
+              const section = data.section ?? data;
+              this.editorContent = section.content ?? this.streamingTokens;
               this.isStreaming = false;
               this.wsSocket = null;
-              Alpine.store('app').toast('success', 'Generación Completada', `Se redactaron ${data.word_count || 0} palabras.`);
+              Alpine.store('app').toast('success', 'Generación Completada', `Se redactaron ${section.word_count ?? 0} palabras.`);
               this.loadSections();
             } else if (data.event === 'error') {
               Alpine.store('app').toast('error', 'Error en Streaming', data.message);
