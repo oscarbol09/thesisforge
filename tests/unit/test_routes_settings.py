@@ -108,3 +108,25 @@ async def test_test_connection_endpoint_without_key(test_app: httpx.AsyncClient)
     data = res.json()
     assert data["status"] == "error"
     assert "No se encontró clave" in data["message"]
+
+
+@pytest.mark.asyncio
+async def test_test_connection_error_redacts_key_from_provider_exception(
+    test_app: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key embedded in a provider error URL must not reach the HTTP response."""
+    key = "AIza" + "x" * 35
+
+    async def failing_complete(*args: object, **kwargs: object) -> str:
+        raise RuntimeError(f"400 for url https://example.test/v1?key={key}")
+
+    monkeypatch.setattr("thesisforge.llm.router.LLMRouter.complete", failing_complete)
+    res = await test_app.post(
+        "/api/settings/test-connection",
+        json={"provider": "gemini", "model": "gemini-2.0-flash", "api_key": key},
+    )
+
+    data = res.json()
+    assert data["status"] == "error"
+    assert key not in data["message"]
+    assert "[REDACTED_SECRET]" in data["message"]

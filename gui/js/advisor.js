@@ -251,9 +251,7 @@ function advisorComponent() {
         .filter(p => p.instrument && p.instrument.trim())
         .map(p => p.technique ? `${p.technique}: ${p.instrument.trim()}` : p.instrument.trim());
       
-      if (compiled.length > 0) {
-        this.formData.methodology.instruments = compiled;
-      }
+      this.formData.methodology.instruments = compiled;
     },
 
     async processCurrentStep() {
