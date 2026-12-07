@@ -219,6 +219,7 @@ class RAGService:
         Use after a Chroma data-loss event.  Returns the total number of chunks
         re-indexed.  Documents whose status is PENDING or FAILED are skipped.
         """
+        await self.repo.get_project(project_id)
         # Fetch all chunk rows for this project from SQLite
         async with self.db.get_connection() as conn:
             cursor = await conn.execute(
@@ -560,6 +561,7 @@ class RAGService:
         categories: Sequence[LiteratureCategory | str] | None = None,
     ) -> list[DocumentChunkDTO]:
         """Retrieve top semantic chunks matching a research question or topic."""
+        await self.repo.get_project(project_id)
         return await self.vector_store.query_chunks(
             project_id=project_id,
             query=query,
@@ -631,6 +633,7 @@ class RAGService:
         top_k: int = 5,
     ) -> EvidenceVerdictDTO:
         """Verify if a generated claim has grounding in the indexed project literature."""
+        await self.repo.get_project(project_id)
         chunks = await self.query_relevant_chunks(
             project_id=project_id,
             query=claim,
