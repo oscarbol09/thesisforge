@@ -7,6 +7,19 @@
 function advisorComponent() {
   let projectRevision = 0;
   const isCurrent = (id, revision) => projectRevision === revision && Alpine.store('app').activeProject?.id === id;
+  const renderListEditor = (field, label, itemLabel) => `
+    <fieldset class="min-w-0 space-y-2">
+      <legend class="font-medium mb-1">${label}</legend>
+      <template x-for="(item, itemIdx) in ${field}" :key="itemIdx">
+        <div class="flex items-center gap-2">
+          <input type="text" x-model="${field}[itemIdx]" :aria-label="'${itemLabel} ' + (itemIdx + 1)" class="min-w-0 flex-1 text-xs">
+          <button type="button" @click="${field}.splice(itemIdx, 1)" :aria-label="'Eliminar ${itemLabel.toLowerCase()} ' + (itemIdx + 1)" class="shrink-0 text-red-500 hover:underline">Eliminar</button>
+        </div>
+      </template>
+      <button type="button" @click="${field}.push('')" class="btn btn-secondary btn-sm">+ ${itemLabel}</button>
+    </fieldset>
+  `;
+
   const initialState = () => ({
     statusData: null,
     currentStep: 'setup',
@@ -753,6 +766,10 @@ function advisorComponent() {
                                   </div>
                                 </div>
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  ${renderListEditor('op.dimensions', 'Dimensiones', 'Dimensión')}
+                                  ${renderListEditor('op.indicators', 'Indicadores', 'Indicador')}
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                   <div>
                                     <label class="block font-medium mb-1">Escala de Medición</label>
                                     <select x-model="op.measurement_scale" class="w-full text-xs">
@@ -819,8 +836,19 @@ function advisorComponent() {
                                   </div>
                                 </div>
                                 <div>
-                                  <label class="block font-medium mb-1">Definición Conceptual / Criterio de Codificación</label>
-                                  <input type="text" x-model="cat.definition" class="w-full text-xs" placeholder="Significado que orientará la identificación de fragmentos en el discurso">
+                                  <label class="block font-medium mb-1">Definición Conceptual</label>
+                                  <input type="text" x-model="cat.definition" class="w-full text-xs" placeholder="Significado de la categoría de análisis">
+                                </div>
+                                ${renderListEditor('cat.subcategories', 'Subcategorías', 'Subcategoría')}
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <label class="block font-medium">
+                                    Criterios de Codificación
+                                    <textarea x-model="cat.coding_criteria" rows="2" class="mt-1 w-full text-xs"></textarea>
+                                  </label>
+                                  <label class="block font-medium">
+                                    Indicador de Saturación
+                                    <textarea x-model="cat.saturation_indicator" rows="2" class="mt-1 w-full text-xs"></textarea>
+                                  </label>
                                 </div>
                               </div>
                             </template>
