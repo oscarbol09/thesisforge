@@ -5,6 +5,7 @@
 
 function draftingComponent() {
   let projectRevision = 0;
+  let auditRevision = 0;
   const isCurrent = (id, revision) => projectRevision === revision && Alpine.store('app').activeProject?.id === id;
   const initialState = () => ({
     sections: [],
@@ -12,6 +13,9 @@ function draftingComponent() {
     selectedSection: null,
     userInstructions: '',
     editorContent: '',
+    qualityAudit: null,
+    isAuditing: false,
+    auditFailed: false,
     userFeedback: '',
     
     // Streaming & Async Telemetry
@@ -80,6 +84,10 @@ function draftingComponent() {
     },
 
     selectSection(sectionId) {
+      auditRevision += 1;
+      this.qualityAudit = null;
+      this.auditFailed = false;
+      this.isAuditing = false;
       if (this.wsSocket) {
         try {
           this.wsSocket.close();
@@ -116,6 +124,39 @@ function draftingComponent() {
         approved: 'Aprobado',
       };
       return `<span class="badge ${badges[status] || 'badge-setup'} text-[10px]">${labels[status] || status}</span>`;
+    },
+
+    async toggleStyleAudit() {
+      if (this.qualityAudit) {
+        this.qualityAudit = null;
+        return;
+      }
+      const app = Alpine.store('app');
+      const projectId = app.activeProject?.id;
+      const sectionId = this.selectedSectionId;
+      if (!projectId || !sectionId || this.isAuditing) return;
+
+      const revision = auditRevision;
+      const current = () => auditRevision === revision && app.activeProject?.id === projectId;
+      this.isAuditing = true;
+      this.auditFailed = false;
+      try {
+        const report = await app.api(`/api/drafting/projects/${projectId}/sections/${sectionId}/quality-audit`);
+        if (current()) this.qualityAudit = report;
+      } catch {
+        if (current()) this.auditFailed = true;
+      } finally {
+        if (current()) this.isAuditing = false;
+      }
+    },
+
+    get auditDensityBadge() {
+      if (!this.qualityAudit?.word_count) return { label: 'Borrador vacío', color: 'bg-gray-100 text-gray-800' };
+      const density = this.qualityAudit.slop_density_per_1k;
+      if (density === 0) return { label: 'Sin muletillas', color: 'bg-green-100 text-green-800' };
+      // Five occurrences per 1,000 words incur the full density penalty in the audit.
+      if (density >= 5) return { label: 'Densidad alta', color: 'bg-red-100 text-red-800' };
+      return { label: 'Densidad moderada', color: 'bg-yellow-100 text-yellow-800' };
     },
 
     async saveDraftContent() {
@@ -403,6 +444,13 @@ function draftingComponent() {
                         <span x-show="!isSaving">Guardar Cambios</span>
                         <span x-show="isSaving">Guardando...</span>
                       </button>
+                      <button type="button" class="btn btn-secondary btn-sm" @click="toggleStyleAudit()"
+                        :disabled="isAuditing || isSaving || isStreaming" aria-controls="section-style-audit"
+                        :aria-expanded="Boolean(qualityAudit)">
+                        <span x-show="!isAuditing && !qualityAudit">Auditar Estilo &amp; Slop IA</span>
+                        <span x-show="isAuditing">Auditando…</span>
+                        <span x-show="qualityAudit">Ocultar auditoría</span>
+                      </button>
                     </div>
 
                     <div class="flex items-center gap-2">
@@ -416,6 +464,34 @@ function draftingComponent() {
                         <span x-show="isApproving">Aprobando...</span>
                       </button>
                     </div>
+                  </div>
+
+                  <p class="text-xs text-[var(--text-muted)]" x-show="editorContent !== (selectedSection?.content || '')">
+                    La auditoría analiza la última versión guardada.
+                  </p>
+                  <div id="section-style-audit" aria-live="polite">
+                    <p x-show="auditFailed" class="text-sm text-red-700">No se pudo cargar la auditoría. Vuelve a intentarlo.</p>
+                    <template x-if="qualityAudit">
+                      <section class="space-y-3 border-t border-[var(--border-subtle)] pt-4" aria-labelledby="style-audit-title">
+                        <h4 id="style-audit-title" class="font-semibold">Auditoría del borrador guardado</h4>
+                        <p class="flex flex-wrap items-center gap-2">
+                          <strong>Puntuación: <span x-text="qualityAudit.score"></span> / 100</strong>
+                          <span class="badge" :class="auditDensityBadge.color" x-text="auditDensityBadge.label"></span>
+                          <span class="text-sm"><span x-text="qualityAudit.slop_density_per_1k"></span> muletillas por 1000 palabras</span>
+                        </p>
+                        <ul class="list-disc pl-5 text-sm" aria-label="Muletillas detectadas">
+                          <template x-for="occurrence in qualityAudit.slop_occurrences">
+                            <li><strong x-text="occurrence.matched_text"></strong> — <span x-text="occurrence.explanation"></span></li>
+                          </template>
+                        </ul>
+                        <div x-show="qualityAudit.recommendations.length">
+                          <h5 class="font-semibold">Recomendaciones</h5>
+                          <ul class="list-disc pl-5 text-sm">
+                            <template x-for="advice in qualityAudit.recommendations"><li x-text="advice"></li></template>
+                          </ul>
+                        </div>
+                      </section>
+                    </template>
                   </div>
 
                 </div>
