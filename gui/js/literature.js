@@ -727,13 +727,13 @@ function literatureComponent() {
                   <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
                     <p class="font-semibold text-[var(--text-primary)]">Fragmentos de Evidencia Recuperados:</p>
                     <div class="space-y-2">
-                      <template x-for="sc in claimVerdict.supporting_chunks" :key="sc.chunk.id">
+                      <template x-for="(sc, index) in claimVerdict.supporting_chunks" :key="sc.id || sc.chunk_id || index">
                         <div class="p-3 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs space-y-1">
                           <div class="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                            <span class="font-semibold text-[var(--text-primary)]" x-text="sc.chunk.title || 'Documento'"></span>
-                            <span x-text="'Pág. ' + (sc.chunk.page_number || 1)"></span>
+                            <span class="font-semibold text-[var(--text-primary)]" x-text="sc.title || 'Documento'"></span>
+                            <span x-text="'Pág. ' + (sc.page_number || 1)"></span>
                           </div>
-                          <p class="italic text-[var(--text-secondary)]" x-text="'\"' + sc.chunk.text + '\"'"></p>
+                          <p class="italic text-[var(--text-secondary)]" x-text="sc.evidence_text || sc.abstract || ''"></p>
                         </div>
                       </template>
                     </div>
