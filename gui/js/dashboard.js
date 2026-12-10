@@ -55,6 +55,64 @@ function dashboardComponent() {
       }
     },
 
+    async exportProjectBundle(projectId) {
+      const project = Alpine.store('app').projects.find(x => x.id === projectId);
+      if (!project) return;
+
+      try {
+        Alpine.store('app').toast('info', 'Exportando respaldo', 'Generando archivo .thesisforge...');
+        const response = await Alpine.store('app').api(`/api/export/projects/${project.id}/bundle`);
+        
+        // The API returns bytes as base64-encoded JSON; create a download
+        const blob = new Blob([response], { type: 'application/zip' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = `proyecto_${project.id}.thesisforge`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+
+        Alpine.store('app').toast('success', 'Respaldo Exportado', `El respaldo del proyecto "${project.title}" fue exportado exitosamente.`);
+      } catch (err) {
+        const errorMsg = err.message || 'Error desconocido al exportar el respaldo';
+        Alpine.store('app').toast('error', 'Error de Exportación', errorMsg);
+      }
+    },
+
+    async importProjectBundle(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      if (!file.name.endsWith('.thesisforge') && !file.name.endsWith('.zip')) {
+        Alpine.store('app').toast('error', 'Formato inválido', 'El archivo debe tener extensión .thesisforge o .zip');
+        event.target.value = '';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        Alpine.store('app').toast('info', 'Importando respaldo', 'Validando e integrando el proyecto...');
+        const result = await Alpine.store('app').api('/api/export/bundle/import', {
+          body: formData,
+          silent: false,
+        });
+
+        // The import API returns the ProjectStateDTO; show success and refresh projects
+        Alpine.store('app').toast('success', 'Proyecto Importado', `El proyecto "${result.title}" fue importado exitosamente.`);
+        await Alpine.store('app').fetchProjects();
+
+        event.target.value = '';
+      } catch (err) {
+        const errorMsg = err.message || 'Error desconocido al importar el respaldo';
+        Alpine.store('app').toast('error', 'Error de Importación', errorMsg);
+      }
+    },
+
     render() {
       const projects = this.filteredProjects;
       const totalProjects = (Alpine.store('app').projects || []).length;
@@ -75,6 +133,21 @@ function dashboardComponent() {
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                 <span>Crear Proyecto</span>
               </button>
+              <button 
+                class="btn btn-ghost btn-sm text-blue-500 hover:text-blue-600"
+                @click="document.getElementById('import-backup-file-input')?.click()"
+                title="Importar Respaldo .thesisforge"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 7v6l4 2"/></svg>
+                <span class="hidden sm:inline">Importar</span>
+              </button>
+              <input 
+                type="file" 
+                accept=".thesisforge,.zip" 
+                class="hidden" 
+                @change="importProjectBundle($event)"
+                id="import-backup-file-input"
+              />
             </div>
           </div>
 
@@ -204,7 +277,7 @@ function dashboardComponent() {
                         <button 
                           class="btn btn-ghost btn-sm text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50" 
                           title="Eliminar proyecto"
-                          @click="confirmDeleteProject('${safeId}')"
+                          @click="confirmDeleteProject('${safeId}')" 
                         >
                           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                         </button>
@@ -214,6 +287,14 @@ function dashboardComponent() {
                         >
                           <span>Abrir</span>
                           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                        <button 
+                          class="btn btn-ghost btn-sm text-blue-500 hover:text-blue-600"
+                          title="Exportar Respaldo (.thesisforge)"
+                          @click="exportProjectBundle('${safeId}')"
+                        >
+                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 7v6l4 2"/></svg>
+                          <span class="hidden sm:inline">Exportar</span>
                         </button>
                       </div>
                     </div>
