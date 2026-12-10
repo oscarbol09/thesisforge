@@ -121,7 +121,15 @@ function literatureComponent() {
       const project = Alpine.store('app').activeProject;
       if (!project) return;
       try {
-        const response = await fetch(`/api/export/projects/${project.id}/bibtex`);
+        const token = localStorage.getItem('tf_instance_token');
+        const headers = {};
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
+        const response = await fetch(`/api/export/projects/${project.id}/bibtex`, {
+          headers,
+        });
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
           throw new Error(errData.message || `Error HTTP ${response.status}`);

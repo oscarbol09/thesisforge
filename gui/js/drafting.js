@@ -203,9 +203,11 @@ function draftingComponent() {
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/api/drafting/ws/${project.id}/${this.selectedSectionId}`;
+      const token = localStorage.getItem('tf_instance_token');
+      const subprotocols = token ? ['tf-instance-token'] : [];
 
       try {
-        const ws = new WebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl, subprotocols);
         this.wsSocket = ws;
 
         ws.onopen = () => {

@@ -26,6 +26,9 @@ document.addEventListener('alpine:init', () => {
 
     // Cookie & Storage Consent
     cookieConsent: localStorage.getItem('tf_cookie_consent') || null,
+
+    // Instance Token for Docker/Production HTTP Authentication (TF-SEC-012)
+    instanceToken: localStorage.getItem('tf_instance_token') || null,
     
     // Non-sensitive BYOK Preferences State
     settings: {
