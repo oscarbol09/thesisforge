@@ -322,11 +322,17 @@ class ChromaVectorStore:
             close_client()
 
     def _get_collection_name(self, project_id: str) -> str:
-        """Sanitize project_id into a valid Chroma collection identifier (3-63 chars alphanumeric)."""
+        """Sanitize project_id into a valid Chroma collection identifier.
+
+        Chroma requires 3-512 characters from ``[a-zA-Z0-9._-]`` starting and
+        ending with an alphanumeric.  Truncation happens before stripping so a
+        cut in the middle of the id cannot leave a trailing underscore.
+        """
         clean_id = re.sub(r"[^a-zA-Z0-9_]", "_", project_id).strip("_").lower()
-        if not clean_id:
-            clean_id = "default"
-        return f"proj_{clean_id[:50]}"
+        truncated = clean_id[:50].rstrip("_")
+        if not truncated:
+            truncated = "default"
+        return f"proj_{truncated}"
 
     def _get_or_create_collection(self, project_id: str) -> Any:
         """Obtain ChromaDB collection for the given project."""
