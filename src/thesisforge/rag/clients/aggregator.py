@@ -29,6 +29,67 @@ def _normalize_title(title: str) -> str:
     return re.sub(r"[^\w\s]", "", title.lower()).strip()
 
 
+def _paper_signature(paper: AcademicSearchResultDTO) -> str:
+    """Build the title/year/first-author fingerprint used for fuzzy deduplication."""
+    norm_title = _normalize_title(paper.title)
+    if not norm_title:
+        return ""
+    first_author = (
+        re.sub(r"[^\w]", "", paper.authors[0].lower().split(",")[0]) if paper.authors else ""
+    )
+    year_str = str(paper.year) if paper.year else ""
+    return f"{norm_title[:60]}:{year_str}:{first_author}"
+
+
+def _metadata_score(paper: AcademicSearchResultDTO) -> tuple[int, int]:
+    """Rank records by canonical identifier first and descriptive completeness second."""
+    descriptive = (paper.venue, paper.abstract, paper.url, paper.open_access_pdf)
+    filled = sum(1 for value in descriptive if value)
+    filled += bool(paper.authors) + (paper.year is not None) + (paper.citation_count is not None)
+    return (1 if paper.doi else 0, filled)
+
+
+def _longer_text(first: str | None, second: str | None) -> str | None:
+    """Keep the most detailed abstract when both records carry one."""
+    if first is None:
+        return second
+    if second is None or len(first) >= len(second):
+        return first
+    return second
+
+
+def _max_optional(first: int | None, second: int | None) -> int | None:
+    """Keep the highest citation count reported by any source."""
+    if first is None:
+        return second
+    if second is None:
+        return first
+    return max(first, second)
+
+
+def _merge_records(
+    left: AcademicSearchResultDTO, right: AcademicSearchResultDTO
+) -> AcademicSearchResultDTO:
+    """Merge two records of the same work, keeping the richer metadata from both."""
+    base, extra = (
+        (left, right) if _metadata_score(left) >= _metadata_score(right) else (right, left)
+    )
+    authors = base.authors if len(base.authors) >= len(extra.authors) else extra.authors
+    return AcademicSearchResultDTO(
+        paper_id=base.paper_id,
+        title=base.title or extra.title,
+        authors=authors,
+        year=base.year if base.year is not None else extra.year,
+        venue=base.venue or extra.venue,
+        abstract=_longer_text(base.abstract, extra.abstract),
+        doi=base.doi or extra.doi,
+        url=base.url or extra.url,
+        citation_count=_max_optional(base.citation_count, extra.citation_count),
+        open_access_pdf=base.open_access_pdf or extra.open_access_pdf,
+        source=base.source,
+    )
+
+
 class AcademicSearchAggregator:
     """Aggregates and deduplicates academic search results across Semantic Scholar, ArXiv, CrossRef, and OpenAlex."""
 
@@ -129,32 +190,32 @@ class AcademicSearchAggregator:
 
     @classmethod
     def deduplicate(cls, papers: list[AcademicSearchResultDTO]) -> list[AcademicSearchResultDTO]:
-        """Deduplicate papers by DOI or Normalized Title + Year + First Author."""
-        seen_dois: set[str] = set()
-        seen_signatures: set[str] = set()
+        """Deduplicate by DOI or title/year/first author, merging metadata into one record.
+
+        Duplicates are merged in place so the result keeps the position of the first
+        occurrence while retaining the richer record's DOI, venue and abstract.
+        """
         deduped: list[AcademicSearchResultDTO] = []
+        doi_index: dict[str, int] = {}
+        signature_index: dict[str, int] = {}
 
         for paper in papers:
-            norm_doi = _normalize_doi(paper.doi)
+            norm_doi = _normalize_doi(paper.doi) or None
+            signature = _paper_signature(paper)
+
+            match_index = doi_index.get(norm_doi) if norm_doi else None
+            if match_index is None and signature:
+                match_index = signature_index.get(signature)
+
+            if match_index is None:
+                deduped.append(paper)
+                match_index = len(deduped) - 1
+            else:
+                deduped[match_index] = _merge_records(deduped[match_index], paper)
+
             if norm_doi:
-                if norm_doi in seen_dois:
-                    continue
-                seen_dois.add(norm_doi)
-
-            # Fingerprint by title + year + first author
-            norm_title = _normalize_title(paper.title)
-            first_author = (
-                re.sub(r"[^\w]", "", paper.authors[0].lower().split(",")[0])
-                if paper.authors
-                else ""
-            )
-            year_str = str(paper.year) if paper.year else ""
-            signature = f"{norm_title[:60]}:{year_str}:{first_author}"
-
-            if signature in seen_signatures and norm_title:
-                continue
-
-            seen_signatures.add(signature)
-            deduped.append(paper)
+                doi_index[norm_doi] = match_index
+            if signature:
+                signature_index[signature] = match_index
 
         return deduped
