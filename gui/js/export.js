@@ -6,6 +6,7 @@
 function exportComponent() {
   return {
     isExporting: false,
+    isExportingBib: false,
     options: {
       format: 'docx',
       include_cover_page: true,
