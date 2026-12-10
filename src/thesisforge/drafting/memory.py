@@ -1,5 +1,6 @@
 """Hierarchical Chapter Memory Manager assembling multi-layered context for thesis drafting."""
 
+from thesisforge.core.security import quarantine_input
 from thesisforge.drafting.templates import CANONICAL_THESIS_OUTLINE, SectionTemplate
 from thesisforge.models import DocumentChunkDTO, ProjectStateDTO, SectionDraftDTO
 
@@ -149,7 +150,7 @@ class HierarchicalMemoryManager:
         )
         section_guidance = template.guidance if template else "Redacta con rigor metodológico."
         user_notes = (
-            f'\nDirectrices específicas del investigador:\n"""\n{user_guidance.strip()}\n"""'
+            f'\nDirectrices específicas del investigador:\n"""\n{quarantine_input(user_guidance.strip())}\n"""'
             if user_guidance
             else ""
         )

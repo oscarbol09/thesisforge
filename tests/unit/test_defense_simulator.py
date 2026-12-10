@@ -1,6 +1,7 @@
 """Unit tests for ThesisDefenseSimulator, oral defense progression, and scoring."""
 
 import pytest
+from tests.fakes import FakeLLMRouter
 
 from thesisforge.exceptions import DefenseSessionError, DefenseTurnNotFoundError
 from thesisforge.jury.defense import ThesisDefenseSimulator
@@ -161,3 +162,37 @@ async def test_defense_validation_errors(sample_defense_project: ProjectStateDTO
             student_answer="Respuesta.",
             project=sample_defense_project,
         )
+
+
+@pytest.mark.asyncio
+async def test_submit_defense_turn_quarantines_student_answer(
+    sample_defense_project: ProjectStateDTO,
+) -> None:
+    """Verify the student answer reaches the LLM wrapped in <user_input> quarantine tags."""
+    llm = FakeLLMRouter()
+    llm.canned_json_response = {
+        "questions": [
+            {
+                "juror_role": "metodologo",
+                "juror_name": "Dr. Arístides Valenzuela",
+                "focus_area": "Validez Interna",
+                "question": f"Pregunta metodológica {index}",
+            }
+            for index in range(4)
+        ],
+        "turn_score": 88.0,
+        "feedback": "Réplica sólida y bien fundamentada.",
+    }
+    simulator = ThesisDefenseSimulator(llm_router=llm)
+    session = await simulator.initialize_defense_session(sample_defense_project)
+    student_answer = "Aplicamos validación cruzada estratificada para controlar variables extrañas."
+
+    await simulator.submit_defense_turn(
+        session=session,
+        turn_index=0,
+        student_answer=student_answer,
+        project=sample_defense_project,
+    )
+
+    _, prompt = llm.recorded_prompts[-1]
+    assert f"<user_input>{student_answer}</user_input>" in prompt

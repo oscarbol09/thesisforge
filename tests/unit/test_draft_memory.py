@@ -123,6 +123,10 @@ def test_hierarchical_memory_manager_builds_layers():
 
     # Assert target guidance included
     assert "Enfocarse en antecedentes latinoamericanos" in context["target_section_info"]
+    assert (
+        "<user_input>Enfocarse en antecedentes latinoamericanos de los últimos 3 años.</user_input>"
+        in context["target_section_info"]
+    )
 
 
 def test_hierarchical_memory_quarantines_each_chunk() -> None:
