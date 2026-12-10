@@ -6,6 +6,7 @@
 function exportComponent() {
   return {
     isExporting: false,
+    isExportingBundle: false,
     options: {
       format: 'docx',
       include_cover_page: true,
@@ -131,6 +132,52 @@ function exportComponent() {
       }
     },
 
+    async downloadThesisforge() {
+      const project = Alpine.store('app').activeProject;
+      if (!project) return;
+
+      this.isExportingBundle = true;
+      try {
+        const response = await fetch(`/api/export/projects/${project.id}/bundle`, {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/zip',
+          },
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          const errMsg = errData.message || `Error HTTP ${response.status}`;
+          Alpine.store('app').toast('error', 'Error al exportar respaldo', errMsg);
+          return;
+        }
+
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        
+        const contentDisposition = response.headers.get('Content-Disposition');
+        let filename = `proyecto_${project.id}.thesisforge`;
+        if (contentDisposition && contentDisposition.includes('filename=')) {
+          filename = contentDisposition.split('filename=')[1].replace(/["']/g, '').trim();
+        }
+        
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+
+        Alpine.store('app').toast('success', 'Respaldo Exportado', `El respaldo del proyecto "${project.title}" fue exportado exitosamente.`);
+      } catch (err) {
+        Alpine.store('app').toast('error', 'Error de Exportación', err.message);
+      } finally {
+        this.isExportingBundle = false;
+      }
+    },
+
     render() {
       const project = Alpine.store('app').activeProject;
       if (!project) {
@@ -159,7 +206,7 @@ function exportComponent() {
                 <span>Exportación & Compilación Editorial</span>
               </div>
               <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Compilador Editorial APA 7 & BibTeX</h2>
-              <p class="text-sm text-[var(--text-secondary)] mt-1">Genera un documento Word (.docx) oficial con normas APA 7ª Edición o exporta la bibliografía en formato BibTeX (.bib) para Zotero, Mendeley y Overleaf.</p>
+              <p class="text-sm text-[var(--text-secondary)] mt-1">Genera un documento Word (.docx) oficial con normas APA 7ª Edition o exporta la bibliografía en formato BibTeX (.bib) para Zotero, Mendeley y Overleaf. También puedes exportar un respaldo completo (.thesisforge) del proyecto.</p>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
@@ -226,6 +273,18 @@ function exportComponent() {
 
             <h3 class="font-bold text-base text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2 pt-4">Directrices Tipográficas APA 7</h3>
 
+            <!-- Format Selection -->
+            <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+              <label class="flex items-center gap-2 cursor-pointer text-xs">
+                <input type="radio" name="export-format" value="docx" x-model="options.format" class="rounded text-blue-600">
+                <span class="font-medium text-[var(--text-primary)]">Microsoft Word (.docx)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer text-xs">
+                <input type="radio" name="export-format" value="thesisforge" x-model="options.format" class="rounded text-blue-600">
+                <span class="font-medium text-[var(--text-primary)]">Archivo de Respaldo Completo (.thesisforge)</span>
+              </label>
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
               <div>
                 <label for="export-font" class="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">Fuente Tipográfica</label>
@@ -283,12 +342,14 @@ function exportComponent() {
               <button 
                 type="button"
                 class="btn btn-primary btn-lg w-full sm:w-auto flex items-center justify-center gap-2" 
-                @click="downloadDocx()" 
-                :disabled="isExporting"
+                @click="options.format === 'thesisforge' ? downloadThesisforge() : downloadDocx()" 
+                :disabled="isExporting || isExportingBundle"
               >
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                <span x-show="!isExporting">Compilar y Descargar Manuscrito (.docx)</span>
+                <span x-show="!isExporting && options.format !== 'thesisforge'">Compilar y Descargar Manuscrito (.docx)</span>
+                <span x-show="!isExporting && options.format === 'thesisforge'">Exportar Respaldo (.thesisforge)</span>
                 <span x-show="isExporting">Compilando documento APA 7...</span>
+                <span x-show="isExportingBundle">Exportando respaldo...</span>
               </button>
             </div>
 
