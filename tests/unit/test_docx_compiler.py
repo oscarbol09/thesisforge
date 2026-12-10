@@ -1,6 +1,7 @@
 """Unit tests for APA 7 DOCX Compiler."""
 
 import io
+import zipfile
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -215,6 +216,89 @@ def test_docx_compiler_to_bytes_roundtrip():
 
     doc = Document(io.BytesIO(docx_bytes))
     assert doc.core_properties.title == "Tesis en Memoria"
+
+
+def test_docx_compiler_removes_xml_invalid_controls_from_all_text_inputs():
+    """DOCX XML must be valid while ordinary whitespace and Unicode survive export."""
+    options = ExportOptionsDTO(
+        author_name="Ana\x01 María\tLópez",
+        institution_name="Universidad\x0b Nacional",
+        faculty_or_program="Facultad\x0c de Ciencias",
+        advisor_name="Dra.\x00 Núñez",
+        include_table_of_contents=False,
+    )
+    project = ProjectStateDTO(
+        id="proj-control-chars",
+        title="Ciencia\x02, datos\x7f\x84\x86\x9f\u0085 café",
+        area_of_study="Bioinformática\x0c",
+        language="es\x07-ES",
+        academic_level=AcademicLevel.PREGRADO,
+        phase=ProjectPhase.DRAFTING,
+        sections=[
+            SectionDraftDTO(
+                section_id="sec-control-chars",
+                chapter_number=1,
+                order_index=1,
+                title="Resultados\x03 de José\tcon tab\rcontinuación LF\ncontinuados",
+                content=(
+                    "Texto\x00 válido\tcon tab y salto\r\n"
+                    "| Campo | Valor |\n|---|---|\n| Medición | naïve\x0b |\n"
+                ),
+                status=SectionStatus.APPROVED,
+            )
+        ],
+        validated_citations=[
+            CitationDTO(
+                id="citation-control-chars",
+                authors=["Núñez, A."],
+                year=2025,
+                title="Estudio\x0e de café",
+                apa_formatted="Núñez, A. (2025). Investigación\x1f sobre café.",
+            )
+        ],
+    )
+
+    docx_bytes = APA7DocxCompiler().compile_to_bytes(project, options)
+    reopened = Document(io.BytesIO(docx_bytes))
+
+    text = "\n".join(
+        [p.text for p in reopened.paragraphs]
+        + [cell.text for table in reopened.tables for row in table.rows for cell in row.cells]
+    )
+    assert "Ciencia, datos\u0085 café" in text
+    assert "Resultados de José\tcon tab\ncontinuación LF\ncontinuados" in text
+    assert "Texto válido\tcon tab y salto" in text
+    assert "naïve" in text
+    assert "Universidad Nacional" in text
+    assert "Facultad de Ciencias" in text
+    assert "Asesor: Dra. Núñez" in text
+    assert "Investigación sobre café." in text
+    assert reopened.core_properties.author == "Ana María\tLópez"
+    assert reopened.core_properties.title == "Ciencia, datos\u0085 café"
+    assert reopened.core_properties.subject == "Bioinformática"
+    assert reopened.core_properties.language == "es-ES"
+    assert (
+        APA7DocxCompiler._sanitize_xml_text("A\tB\rC\nD\u0085 café \x7f\x80\x84\x86\x9f 🙂")
+        == "A\tB\rC\nD\u0085 café  🙂"
+    )
+
+    with zipfile.ZipFile(io.BytesIO(docx_bytes)) as archive:
+        xml_parts = [
+            archive.read(name).decode("utf-8")
+            for name in archive.namelist()
+            if name.endswith(".xml")
+        ]
+        for xml in xml_parts:
+            assert not any(
+                (
+                    ord(char) < 0x20
+                    and char not in "\t\n\r"
+                    or 0x7F <= ord(char) <= 0x84
+                    or 0x86 <= ord(char) <= 0x9F
+                )
+                for char in xml
+            )
+        assert any("\u0085" in xml for xml in xml_parts)
 
 
 def test_docx_compiler_table_of_contents():
