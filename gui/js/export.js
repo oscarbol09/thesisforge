@@ -29,11 +29,17 @@ function exportComponent() {
 
       this.isExporting = true;
       try {
+        const token = localStorage.getItem('tf_instance_token');
+        const headers = {
+          'Content-Type': 'application/json',
+        };
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
         const response = await fetch(`/api/export/projects/${project.id}/docx`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers,
           body: JSON.stringify({
             ...this.options,
             // An emptied number input leaves "", which the API rejects.
@@ -82,7 +88,15 @@ function exportComponent() {
 
       this.isExportingBib = true;
       try {
-        const response = await fetch(`/api/export/projects/${project.id}/bibtex`);
+        const token = localStorage.getItem('tf_instance_token');
+        const headers = {};
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
+        const response = await fetch(`/api/export/projects/${project.id}/bibtex`, {
+          headers,
+        });
 
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
