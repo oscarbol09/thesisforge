@@ -6,6 +6,7 @@
 function exportComponent() {
   return {
     isExporting: false,
+    isExportingBib: false,
     isExportingBundle: false,
     options: {
       format: 'docx',
