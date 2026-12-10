@@ -24,6 +24,9 @@ test('a completed jury audit displays the same report as the history view', asyn
       assert.equal(path, '/api/jury/projects/project-1/evaluations/latest');
       return report;
     },
+    escapeHtml: (value) => String(value ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#039;'),
     toast(type, title, message) { toastMessage = message; },
     async refreshActiveProject() {},
   };
