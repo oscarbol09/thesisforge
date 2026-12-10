@@ -1,5 +1,6 @@
 """FastAPI router for academic literature search, PDF ingestion, semantic RAG, and APA 7 citation."""
 
+import re
 import uuid
 from typing import Any
 
@@ -17,6 +18,7 @@ from thesisforge.models import (
     LiteratureCategory,
 )
 from thesisforge.rag.apa_formatter import APA7Formatter
+from thesisforge.rag.clients.zotero import ZoteroRISConnector, _normalize_title
 from thesisforge.rag.service import RAGService
 
 logger = get_logger(__name__)
@@ -249,3 +251,91 @@ async def build_prisma_flow(
         excluded_screening=excluded_screening,
     )
     return report.to_dict()
+
+
+@router.post("/import", response_model=list[AcademicSearchResultDTO])
+async def import_literature(
+    source: str = Form(
+        ..., description="Fuente de importación: sqlite, better-api, bibtex, ris, csl-json"
+    ),
+    filepath: str | None = Form(None, description="Ruta al archivo .bib, .ris o JSON CSL"),
+    project_id: str = Form(..., description="ID del proyecto"),
+    rag: RAGService = Depends(get_rag_service),
+) -> list[AcademicSearchResultDTO]:
+    """Import literature from local sources (Zotero SQLite, Better BibTeX API, BibTeX, RIS, CSL-JSON).
+
+    Supported sources:
+    - ``sqlite``: Read from the Zotero SQLite database specified in the connector config.
+    - ``better-api``: Consume the Better BibTeX local API (http://localhost:23119/api).
+    - ``bibtex``: Parse a ``.bib`` (BibTeX) file.
+    - ``ris``: Parse a ``.ris`` file.
+    - ``csl-json``: Parse a JSON CSL file.
+
+    The imported entries are returned as ``AcademicSearchResultDTO`` objects ready
+    for aggregator ingestion or ChromaDB indexing.
+    """
+    connector = ZoteroRISConnector()
+    results = await connector.import_literature(source=source, filepath=filepath)
+
+    # Upsert imported documents into the project's literature state
+    if results and project_id:
+        try:
+            project = await rag.repo.get_project(project_id)
+            for dto in results:
+                # Check if already linked by DOI or title+year+first author
+                already_linked = False
+                if dto.doi:
+                    for existing in project.validated_citations:
+                        if existing.doi and existing.doi.casefold() == dto.doi.casefold():
+                            already_linked = True
+                            break
+                if not already_linked and dto.title and dto.year:
+                    # Check by title + year + first author
+                    norm_title = _normalize_title(dto.title)
+                    first_author = (
+                        re.sub(r"[^\w]", "", dto.authors[0].lower().split(",")[0])
+                        if dto.authors
+                        else ""
+                    )
+                    year_str = str(dto.year) if dto.year else ""
+                    signature = f"{norm_title[:60]}:{year_str}:{first_author}"
+                    for existing in project.validated_citations:
+                        existing_norm = _normalize_title(existing.title)
+                        existing_first = (
+                            re.sub(r"[^\w]", "", existing.authors[0].lower().split(",")[0])
+                            if existing.authors
+                            else ""
+                        )
+                        existing_year = str(existing.year) if existing.year else ""
+                        existing_sig = f"{existing_norm[:60]}:{existing_year}:{existing_first}"
+                        if signature == existing_sig:
+                            already_linked = True
+                            break
+                if not already_linked:
+                    # Convert to CitationDTO and add
+                    from thesisforge.models import CitationDTO
+
+                    cit = CitationDTO(
+                        id=dto.paper_id,
+                        title=dto.title,
+                        authors=dto.authors,
+                        year=dto.year,
+                        doi=dto.doi,
+                        journal=None,
+                        abstract=dto.abstract,
+                        source=dto.source,
+                        url=dto.url,
+                    )
+                    cit.apa_formatted = ""  # will be formatted later if needed
+                    if cit not in project.validated_citations:
+                        project.validated_citations.append(cit)
+            await rag.repo.update_project(project)
+        except Exception as err:
+            logger.warning(
+                "Failed to upsert imported literature into project %s: %s",
+                project_id,
+                err,
+                extra={"project_id": project_id},
+            )
+
+    return results
