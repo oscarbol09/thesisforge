@@ -205,3 +205,63 @@ def test_api_defense_websocket_malformed_payload_handling(
             ws.send_json({"event": "ping"})
             pong = ws.receive_json()
             assert pong["event"] == "pong"
+
+
+def test_api_defense_websocket_domain_errors_keep_connection_alive(
+    override_deps: DatabaseManager,
+    seeded_defense_project: ProjectStateDTO,
+) -> None:
+    """Verify out-of-order and missing turns return domain error codes without closing the socket."""
+    with TestClient(app) as test_client:
+        resp_start = test_client.post(
+            "/api/defense/projects/proj-api-def-01/start",
+            json={"force_new": True},
+        )
+        session_id = resp_start.json()["id"]
+
+        with test_client.websocket_connect(f"/api/defense/ws/{session_id}") as ws:
+            init_msg = ws.receive_json()
+            assert init_msg["event"] == "session_state"
+
+            # 1. Turn 2 is out of sequence: the session still expects turn 0.
+            ws.send_json(
+                {
+                    "event": "reply",
+                    "turn_index": 2,
+                    "student_answer": "Respuesta adelantada al turno incorrecto.",
+                }
+            )
+            out_of_order_msg = ws.receive_json()
+            assert out_of_order_msg["event"] == "error"
+            assert out_of_order_msg["error_code"] == "DEFENSE_SESSION_ERROR"
+            assert "turno actual esperado" in out_of_order_msg["message"].lower()
+
+            # 2. Nonexistent turn maps to the specific domain code.
+            ws.send_json(
+                {
+                    "event": "reply",
+                    "turn_index": 99,
+                    "student_answer": "Respuesta a un turno inexistente.",
+                }
+            )
+            missing_turn_msg = ws.receive_json()
+            assert missing_turn_msg["event"] == "error"
+            assert missing_turn_msg["error_code"] == "DEFENSE_TURN_NOT_FOUND"
+
+            # 3. The session survives the domain errors and accepts a valid reply.
+            ws.send_json({"event": "ping"})
+            assert ws.receive_json()["event"] == "pong"
+
+            ws.send_json(
+                {
+                    "event": "reply",
+                    "turn_index": 0,
+                    "student_answer": (
+                        "El diseño experimental aplicó partición estratificada y validación cruzada "
+                        "para controlar la validez interna y mitigar sesgos de selección."
+                    ),
+                }
+            )
+            turn_msg = ws.receive_json()
+            assert turn_msg["event"] == "turn_evaluated"
+            assert turn_msg["turn"]["is_answered"] is True
