@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from docx.document import Document as DocxDocument
     from docx.table import Table
     from docx.text.paragraph import Paragraph
+    from docx.text.run import Run
 
 
 class APA7DocxCompiler:
@@ -30,6 +31,29 @@ class APA7DocxCompiler:
 
     def __init__(self, default_options: ExportOptionsDTO | None = None) -> None:
         self.default_options = default_options or ExportOptionsDTO()
+
+    @staticmethod
+    def _sanitize_xml_text(value: str) -> str:
+        """Remove code points forbidden by XML 1.0 while preserving normal text."""
+        return "".join(
+            char
+            for char in value
+            if (
+                (char_code := ord(char)) in (0x09, 0x0A, 0x0D)
+                or (
+                    0x20 <= char_code <= 0xD7FF
+                    and not (0x7F <= char_code <= 0x84 or 0x86 <= char_code <= 0x9F)
+                )
+                or (0xE000 <= char_code <= 0xFFFD)
+                or (0x10000 <= char_code <= 0x10FFFF)
+            )
+        )
+
+    def _add_run(self, paragraph: Paragraph, text: str | None = None) -> Run:
+        """Add user supplied text only after making it safe for the DOCX XML parts."""
+        if text is None:
+            return paragraph.add_run()
+        return paragraph.add_run(self._sanitize_xml_text(text))
 
     def compile(
         self,
@@ -126,7 +150,7 @@ class APA7DocxCompiler:
         """Configure font and line spacing across default styles."""
         normal_style = doc.styles["Normal"]
         font = normal_style.font
-        font.name = options.font_name
+        font.name = self._sanitize_xml_text(options.font_name)
         font.size = Pt(options.font_size_pt)
         font.color.rgb = RGBColor(0, 0, 0)
 
@@ -144,12 +168,12 @@ class APA7DocxCompiler:
     ) -> None:
         """Sanitize and set document core properties cleanly."""
         props = doc.core_properties
-        props.title = project.title or "Tesis de Grado"
-        props.author = options.author_name or "Investigador"
-        props.subject = project.area_of_study or "Investigación Académica"
+        props.title = self._sanitize_xml_text(project.title or "Tesis de Grado")
+        props.author = self._sanitize_xml_text(options.author_name or "Investigador")
+        props.subject = self._sanitize_xml_text(project.area_of_study or "Investigación Académica")
         props.comments = "Documento académico estructurado bajo norma APA 7ma edición."
         props.category = "Tesis de Grado"
-        props.language = project.language or "es-ES"
+        props.language = self._sanitize_xml_text(project.language or "es-ES")
 
     def _setup_headers(self, doc: DocxDocument, options: ExportOptionsDTO) -> None:
         """Configure APA 7 running header with right-aligned page number."""
@@ -162,9 +186,9 @@ class APA7DocxCompiler:
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
 
-            run = p.add_run()
+            run = self._add_run(p)
             font = run.font
-            font.name = options.font_name
+            font.name = self._sanitize_xml_text(options.font_name)
             font.size = Pt(options.font_size_pt)
             font.color.rgb = RGBColor(0, 0, 0)
 
@@ -192,9 +216,9 @@ class APA7DocxCompiler:
         title_p.paragraph_format.line_spacing = options.line_spacing
         title_p.paragraph_format.space_before = Pt(0)
         title_p.paragraph_format.space_after = Pt(0)
-        title_run = title_p.add_run(project.title or "Título de la Investigación")
+        title_run = self._add_run(title_p, project.title or "Título de la Investigación")
         title_run.bold = True
-        title_run.font.name = options.font_name
+        title_run.font.name = self._sanitize_xml_text(options.font_name)
         title_run.font.size = Pt(options.font_size_pt)
 
         sep_p = doc.add_paragraph()
@@ -226,8 +250,8 @@ class APA7DocxCompiler:
             p.paragraph_format.line_spacing = options.line_spacing
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
-            run = p.add_run(line)
-            run.font.name = options.font_name
+            run = self._add_run(p, line)
+            run.font.name = self._sanitize_xml_text(options.font_name)
             run.font.size = Pt(options.font_size_pt)
 
         doc.add_page_break()  # type: ignore[no-untyped-call]
@@ -265,8 +289,8 @@ class APA7DocxCompiler:
             p_item.paragraph_format.space_after = Pt(2)
 
             prefix = f"Capítulo {s.chapter_number}. " if s.chapter_number > 0 else ""
-            r_item = p_item.add_run(f"{prefix}{s.title}")
-            r_item.font.name = options.font_name
+            r_item = self._add_run(p_item, f"{prefix}{s.title}")
+            r_item.font.name = self._sanitize_xml_text(options.font_name)
             r_item.font.size = Pt(options.font_size_pt)
 
         if options.include_references and project.validated_citations:
@@ -275,8 +299,8 @@ class APA7DocxCompiler:
             p_ref.paragraph_format.line_spacing = options.line_spacing
             p_ref.paragraph_format.space_before = Pt(2)
             p_ref.paragraph_format.space_after = Pt(2)
-            r_ref = p_ref.add_run("Referencias Bibliográficas")
-            r_ref.font.name = options.font_name
+            r_ref = self._add_run(p_ref, "Referencias Bibliográficas")
+            r_ref.font.name = self._sanitize_xml_text(options.font_name)
             r_ref.font.size = Pt(options.font_size_pt)
 
         doc.add_page_break()  # type: ignore[no-untyped-call]
@@ -441,7 +465,7 @@ class APA7DocxCompiler:
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
 
-        run = p.add_run("\n".join(lines))
+        run = self._add_run(p, "\n".join(lines))
         run.font.name = "Consolas"
         run.font.size = Pt(options.font_size_pt - 1)
         run.font.color.rgb = RGBColor(0, 0, 0)
@@ -461,7 +485,7 @@ class APA7DocxCompiler:
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
 
-        run = p.add_run(text)
+        run = self._add_run(p, text)
         run.font.name = "Cambria Math"
         run.font.size = Pt(options.font_size_pt)
         run.font.color.rgb = RGBColor(0, 0, 0)
@@ -482,34 +506,34 @@ class APA7DocxCompiler:
         if level == 1:
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.first_line_indent = Inches(0)
-            run = p.add_run(text)
+            run = self._add_run(p, text)
             run.bold = True
         elif level == 2:
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.first_line_indent = Inches(0)
-            run = p.add_run(text)
+            run = self._add_run(p, text)
             run.bold = True
         elif level == 3:
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.first_line_indent = Inches(0)
-            run = p.add_run(text)
+            run = self._add_run(p, text)
             run.bold = True
             run.italic = True
         elif level == 4:
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.first_line_indent = Inches(0.5)
             h_text = text if text.endswith((".", ":", "?")) else f"{text}."
-            run = p.add_run(h_text)
+            run = self._add_run(p, h_text)
             run.bold = True
         else:
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.first_line_indent = Inches(0.5)
             h_text = text if text.endswith((".", ":", "?")) else f"{text}."
-            run = p.add_run(h_text)
+            run = self._add_run(p, h_text)
             run.bold = True
             run.italic = True
 
-        run.font.name = options.font_name
+        run.font.name = self._sanitize_xml_text(options.font_name)
         run.font.size = Pt(options.font_size_pt)
         run.font.color.rgb = RGBColor(0, 0, 0)
 
@@ -563,8 +587,8 @@ class APA7DocxCompiler:
         p.paragraph_format.space_after = Pt(0)
 
         bullet_prefix = "•  " if not is_ordered else f"{list_number or '1'}.  "
-        prefix_run = p.add_run(bullet_prefix)
-        prefix_run.font.name = options.font_name
+        prefix_run = self._add_run(p, bullet_prefix)
+        prefix_run.font.name = self._sanitize_xml_text(options.font_name)
         prefix_run.font.size = Pt(options.font_size_pt)
         prefix_run.font.color.rgb = RGBColor(0, 0, 0)
         self._add_inline_formatted_runs(p, text, options)
@@ -612,8 +636,8 @@ class APA7DocxCompiler:
                 cell_p.paragraph_format.space_before = Pt(2)
                 cell_p.paragraph_format.space_after = Pt(2)
 
-                run = cell_p.add_run(sanitized_val)
-                run.font.name = options.font_name
+                run = self._add_run(cell_p, sanitized_val)
+                run.font.name = self._sanitize_xml_text(options.font_name)
                 run.font.size = Pt(options.font_size_pt - 1)
                 run.font.color.rgb = RGBColor(0, 0, 0)
                 if row_idx == 0:
@@ -745,9 +769,9 @@ class APA7DocxCompiler:
                 is_code = True
                 run_text = token[1:-1]
 
-            run = p.add_run(run_text)
+            run = self._add_run(p, run_text)
             run.bold = bold
             run.italic = italic
-            run.font.name = "Consolas" if is_code else options.font_name
+            run.font.name = "Consolas" if is_code else self._sanitize_xml_text(options.font_name)
             run.font.size = Pt(options.font_size_pt - 1 if is_code else options.font_size_pt)
             run.font.color.rgb = RGBColor(0, 0, 0)
