@@ -1,6 +1,7 @@
 /**
  * ThesisForge — Defense Simulator Component
  * Conducts turn-based socratic oral thesis defense simulations with real-time feedback and grading.
+ * Migrated to WebSocket bidirectional streaming /api/defense/ws/${sessionId} with bearer subprotocol.
  */
 
 function defenseComponent() {
@@ -11,7 +12,12 @@ function defenseComponent() {
     studentAnswer: '',
     isStarting: false,
     isSubmittingTurn: false,
+    // WebSocket state
+    ws: null,
+    sessionId: null,
+    isDeliberating: false,
   });
+
   return { ...initialState(),
 
     async init() {
@@ -35,12 +41,176 @@ function defenseComponent() {
         if (sessions && sessions.length > 0) {
           // Take the most recent session
           this.activeSession = sessions[0];
+          this.sessionId = this.activeSession.id;
+          // Connect WebSocket after loading the session
+          this.connectWebSocket(this.sessionId);
         }
       } catch (err) {
         if (isCurrent(project.id, revision)) this.activeSession = null;
       }
     },
 
+    /** Connect to the defense WebSocket with bearer subprotocol */
+    connectWebSocket(sessionId) {
+      // Close existing connection if any
+      if (this.ws) {
+        this.ws.close();
+        this.ws = null;
+      }
+
+      const protocol = 'bearer';
+      const wsUrl = `/api/defense/ws/${sessionId}`;
+
+      // Check if WebSocket is supported
+      if (typeof window === 'undefined' || !window.WebSocket) {
+        console.warn('WebSocket not supported in this environment');
+        return;
+      }
+
+      this.ws = new WebSocket(wsUrl, protocol);
+
+      this.ws.onopen = () => {
+        console.log('Defense WebSocket connected', { sessionId, protocol: this.ws.protocol });
+        this.isDeliberating = false;
+      };
+
+      this.ws.onmessage = (event) => {
+        const data = event.data;
+        if (typeof data === 'string') {
+          try {
+            const message = JSON.parse(data);
+            this.handleWebSocketMessage(message);
+          } catch (e) {
+            console.warn('Failed to parse WebSocket message:', data);
+          }
+        } else {
+          // Binary data - ignore for now
+          console.info('Received binary WebSocket message');
+        }
+      };
+
+      this.ws.onclose = () => {
+        console.log('Defense WebSocket disconnected');
+        this.ws = null;
+        // Optionally attempt reconnect or show offline notice
+        this.isDeliberating = false;
+      };
+
+      this.ws.onerror = (error) => {
+        console.error('Defense WebSocket error:', error);
+        this.isDeliberating = false;
+      };
+    },
+
+    /** Handle incoming WebSocket messages and update reactive state */
+    handleWebSocketMessage(message) {
+      const eventType = message.event;
+
+      switch (eventType) {
+        case 'session_state': {
+          // Initialize the session from the initial state sent by the server
+          const session = message.session;
+          if (session) {
+            this.activeSession = session;
+            this.sessionId = session.id;
+            this.isDeliberating = false;
+          }
+          break;
+        }
+
+        case 'turn_evaluated': {
+          // Update the current turn with jury evaluation - hide deliberating indicator
+          // as the jury has completed evaluation of this turn
+          const turned = message.turn;
+          const session = message.session;
+          if (turned && session) {
+            this.isDeliberating = false;
+            // Update the active session with the evaluated turn
+            this.activeSession = session;
+          }
+          break;
+        }
+
+        case 'defense_completed': {
+          // Defense has completed - show final results
+          const session = message.session;
+          if (session) {
+            this.activeSession = session;
+            this.isDeliberating = false;
+          }
+          break;
+        }
+
+        case 'error': {
+          // Show error message from the server
+          const errMsg = message.message || 'Error desconocido en la sesión de defensa';
+          console.error('Defense WebSocket error:', errMsg);
+          this.isDeliberating = false;
+          // Could optionally show a toast here, but the REST path handles toasts
+          break;
+        }
+
+        case 'ping': {
+          // Keepalive response - send pong if needed
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ event: 'pong' }));
+          }
+          break;
+        }
+
+        default: {
+          console.log('Received unknown WebSocket event:', eventType, message);
+          break;
+        }
+      }
+    },
+
+    /** Send a student reply via WebSocket instead of HTTP POST */
+    async submitAnswer() {
+      const projectId = Alpine.store('app').activeProject?.id;
+      const revision = projectRevision;
+      if (!this.activeSession || !this.studentAnswer.trim()) return;
+
+      this.isSubmittingTurn = true;
+      this.isDeliberating = true; // Show "deliberating" indicator while jury evaluates
+
+      try {
+        // Emit reply event via WebSocket
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          const payload = {
+            turn_index: this.activeSession.current_turn_index,
+            student_answer: this.studentAnswer.trim()
+          };
+          this.ws.send(JSON.stringify({ event: 'reply', ...payload }));
+          // Note: The server will broadcast turn_evaluated back to all connected clients
+        } else {
+          // Fallback to REST API if WebSocket is not available
+          console.warn('WebSocket not available, falling back to REST API');
+          const updated = await Alpine.store('app').api(`/api/defense/sessions/${this.activeSession.id}/reply`, {
+            method: 'POST',
+            body: JSON.stringify({
+              turn_index: this.activeSession.current_turn_index,
+              student_answer: this.studentAnswer.trim()
+            })
+          });
+          if (!isCurrent(projectId, revision)) return;
+          this.activeSession = updated;
+        }
+
+        this.studentAnswer = '';
+        this.isSubmittingTurn = false;
+        this.isDeliberating = false; // Hide deliberating indicator after evaluation
+
+        Alpine.store('app').toast('success', 'Réplica Evaluada', 'El jurado evaluó tu respuesta.');
+        await Alpine.store('app').refreshActiveProject();
+      } catch (err) {
+        this.isSubmittingTurn = false;
+        this.isDeliberating = false;
+        // Error toast handled in api() / WebSocket error handler
+      }
+    },
+
+    /** Start defense and establish WebSocket connection */
     async startDefense() {
       const project = Alpine.store('app').activeProject;
       const revision = projectRevision;
@@ -55,38 +225,14 @@ function defenseComponent() {
         if (!isCurrent(project.id, revision)) return;
         this.activeSession = session;
         this.studentAnswer = '';
+        this.sessionId = session.id;
+        // Connect WebSocket after starting the session
+        this.connectWebSocket(this.sessionId);
         Alpine.store('app').toast('success', 'Defensa Iniciada', 'El tribunal ha formulado la primera pregunta de sustentación.');
       } catch (err) {
         // Error toast handled in api()
       } finally {
         if (isCurrent(project.id, revision)) this.isStarting = false;
-      }
-    },
-
-    async submitAnswer() {
-      const projectId = Alpine.store('app').activeProject?.id;
-      const revision = projectRevision;
-      if (!this.activeSession || !this.studentAnswer.trim()) return;
-
-      this.isSubmittingTurn = true;
-      try {
-        const updated = await Alpine.store('app').api(`/api/defense/sessions/${this.activeSession.id}/reply`, {
-          method: 'POST',
-          body: JSON.stringify({
-            turn_index: this.activeSession.current_turn_index,
-            student_answer: this.studentAnswer.trim()
-          })
-        });
-        if (!isCurrent(projectId, revision)) return;
-
-        this.activeSession = updated;
-        this.studentAnswer = '';
-        Alpine.store('app').toast('success', 'Réplica Evaluada', 'El jurado evaluó tu respuesta.');
-        await Alpine.store('app').refreshActiveProject();
-      } catch (err) {
-        // Error toast handled in api()
-      } finally {
-        if (isCurrent(projectId, revision)) this.isSubmittingTurn = false;
       }
     },
 
@@ -127,9 +273,12 @@ function defenseComponent() {
       const isCompleted = session && session.status !== 'in_progress';
       const currentTurn = session?.turns?.[session.current_turn_index];
 
+      // Determine if we're currently waiting for jury evaluation
+      const isWaitingForEvaluation = this.isDeliberating || (session && !session.turns?.[session.current_turn_index]?.is_answered && this.isSubmittingTurn);
+
       return `
         <div class="space-y-8 max-w-5xl mx-auto">
-          
+
           <!-- Header -->
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
@@ -143,9 +292,9 @@ function defenseComponent() {
             </div>
 
             ${!session || isCompleted ? `
-              <button 
-                class="btn btn-primary btn-lg shrink-0" 
-                @click="startDefense()" 
+              <button
+                class="btn btn-primary btn-lg shrink-0"
+                @click="startDefense()"
                 :disabled="isStarting"
               >
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -171,7 +320,7 @@ function defenseComponent() {
           <!-- Active Session Canvas -->
           ${session ? `
             <div class="space-y-6">
-              
+
               <!-- Session Header Telemetry -->
               <div class="card p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div class="flex items-center gap-3">
@@ -196,7 +345,7 @@ function defenseComponent() {
               <div class="space-y-6">
                 ${(session.turns || []).map((t, idx) => `
                   <div class="card p-6 space-y-4 ${idx === session.current_turn_index && !t.is_answered ? 'ring-2 ring-blue-500 border-transparent shadow-md' : ''}">
-                    
+
                     <!-- Juror Question Row -->
                     <div class="flex items-start gap-4">
                       <div class="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
@@ -239,19 +388,26 @@ function defenseComponent() {
                     <!-- Active Input (if this turn is unanswered) -->
                     ${idx === session.current_turn_index && !t.is_answered ? `
                       <div class="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+                        <!-- deliberating indicator when waiting for jury -->
+                        ${this.isDeliberating ? `
+                          <div class="flex items-center justify-between text-xs text-[var(--text-muted)] mb-2">
+                            <span>Jurado deliberando...</span>
+                            <span class="animate-spin w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></span>
+                          </div>
+                        ` : ''}
                         <label class="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Redacta tu Réplica Argumentativa:</label>
-                        <textarea 
-                          x-model="studentAnswer" 
-                          rows="4" 
-                          placeholder="Sustenta tu postura con respaldo metodológico, datos empíricos o asumiendo honestamente las limitaciones..." 
+                        <textarea
+                          x-model="studentAnswer"
+                          rows="4"
+                          placeholder="Sustenta tu postura con respaldo metodológico, datos empíricos o asumiendo honestamente las limitaciones..."
                           class="w-full text-sm"
                           :disabled="isSubmittingTurn"
                         ></textarea>
 
                         <div class="flex justify-end">
-                          <button 
-                            class="btn btn-primary btn-sm" 
-                            @click="submitAnswer()" 
+                          <button
+                            class="btn btn-primary btn-sm"
+                            @click="submitAnswer()"
                             :disabled="isSubmittingTurn || !studentAnswer.trim()"
                           >
                             <span x-show="!isSubmittingTurn">Emitir Réplica al Jurado</span>
@@ -260,7 +416,6 @@ function defenseComponent() {
                         </div>
                       </div>
                     ` : ''}
-
                   </div>
                 `).join('')}
               </div>
@@ -280,7 +435,6 @@ function defenseComponent() {
 
             </div>
           ` : ''}
-
         </div>
       `;
     }
