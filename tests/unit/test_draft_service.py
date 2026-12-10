@@ -240,3 +240,43 @@ async def test_revision_prompts_quarantine_user_feedback(
         pass
     _, stream_prompt = mock_llm_router.recorded_prompts[-1]
     assert f"<user_input>{feedback}</user_input>" in stream_prompt
+
+
+@pytest.mark.asyncio
+async def test_update_section_content_increments_version_and_persists(
+    in_memory_db: DatabaseManager,
+    mock_llm_router: LLMRouter,
+):
+    """Verify manual edits bump the section version and persist content with that version."""
+    repo = ProjectRepository(in_memory_db, "local")
+    project = ProjectStateDTO(
+        id="proj-draft-manual-edit",
+        title="Edición manual de secciones",
+        academic_level=AcademicLevel.PREGRADO,
+        phase=ProjectPhase.DRAFTING,
+        sections=[
+            SectionDraftDTO(
+                section_id="sec_4_1",
+                title="4.1 Resultados",
+                chapter_number=4,
+                order_index=14,
+                content="Texto original de la sección.",
+                status=SectionStatus.READY_FOR_REVIEW,
+            ),
+        ],
+    )
+    await repo.create_project(project)
+
+    service = DraftService(db_manager=in_memory_db, project_repo=repo, llm_router=mock_llm_router)
+    updated = await service.update_section_content(
+        "proj-draft-manual-edit",
+        "sec_4_1",
+        "Texto editado manualmente por el investigador.",
+    )
+
+    assert updated.version == 2
+    assert updated.content == "Texto editado manualmente por el investigador."
+
+    persisted = await service.get_section("proj-draft-manual-edit", "sec_4_1")
+    assert persisted.version == 2
+    assert persisted.content == "Texto editado manualmente por el investigador."

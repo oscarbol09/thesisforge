@@ -365,6 +365,7 @@ class DraftService:
             section.status = status
         if user_feedback is not None:
             section.user_feedback = user_feedback
+        section.version += 1
         section.updated_at = utc_now()
 
         await self.repo.update_project(project)
