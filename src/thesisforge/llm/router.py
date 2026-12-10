@@ -31,6 +31,13 @@ litellm.drop_params = True
 logger = get_logger(__name__)
 
 
+# LiteLLM resolves this default internally, but pinning it keeps nvidia_nim routing
+# deterministic if provider defaults drift between releases.
+_API_BASE_OVERRIDES: dict[str, str] = {
+    "nvidia_nim": "https://integrate.api.nvidia.com/v1",
+}
+
+
 def _is_retryable_llm_error(exc: BaseException) -> bool:
     """Determine whether an LLM exception is a transient failure worthy of retrying."""
     non_retryable_types = (
@@ -78,7 +85,7 @@ class LLMRouter:
             return self.settings.openai_api_key
         if normalized in ("groq", "groq_api_key"):
             return self.settings.groq_api_key
-        if normalized in ("nvidia", "nim", "nvidia_nim_api_key"):
+        if normalized in ("nvidia", "nim", "nvidia_nim", "nvidia_nim_api_key"):
             return self.settings.nvidia_nim_api_key
 
         return None
@@ -99,7 +106,14 @@ class LLMRouter:
         if normalized_provider == "ollama":
             prefix = "ollama/"
             return model if model.startswith(prefix) else f"{prefix}{model}"
+        if normalized_provider == "nvidia_nim":
+            prefix = "nvidia_nim/"
+            return model if model.startswith(prefix) else f"{prefix}{model}"
         return model
+
+    def _resolve_api_base(self, provider: str) -> str | None:
+        """Return the provider-specific API base URL, if one is pinned."""
+        return _API_BASE_OVERRIDES.get(provider.strip().lower())
 
     async def _execute_completion(
         self,
@@ -108,6 +122,7 @@ class LLMRouter:
         temperature: float,
         api_key: str | None,
         response_format: dict[str, str] | None = None,
+        api_base: str | None = None,
         **kwargs: Any,
     ) -> Any:
         """Internal wrapped completion with dynamic tenacity retry logic."""
@@ -122,6 +137,8 @@ class LLMRouter:
             params["api_key"] = api_key
         if response_format:
             params["response_format"] = response_format
+        if api_base:
+            params["api_base"] = api_base
 
         is_test = self.settings.environment == "test"
         wait_strategy = wait_none() if is_test else wait_random_exponential(min=1, max=8)
@@ -152,6 +169,9 @@ class LLMRouter:
         target_provider = provider or self.settings.default_provider
         raw_model = model or self.settings.default_model
         resolved_model = self._normalize_model_name(raw_model, target_provider)
+        api_base: str | None = kwargs.pop("api_base", None)
+        if api_base is None:
+            api_base = self._resolve_api_base(target_provider)
         if api_key is None:
             api_key = await self.resolve_api_key(target_provider)
 
@@ -177,6 +197,7 @@ class LLMRouter:
                 temperature=temperature,
                 api_key=api_key,
                 response_format=response_format,
+                api_base=api_base,
                 **kwargs,
             )
             content = str(response.choices[0].message.content or "")
@@ -283,6 +304,9 @@ class LLMRouter:
         raw_model = model or self.settings.default_model
         resolved_model = self._normalize_model_name(raw_model, target_provider)
         api_key = await self.resolve_api_key(target_provider)
+        api_base: str | None = kwargs.pop("api_base", None)
+        if api_base is None:
+            api_base = self._resolve_api_base(target_provider)
 
         messages: list[dict[str, str]] = []
         if system_prompt:
@@ -292,6 +316,9 @@ class LLMRouter:
         is_test = self.settings.environment == "test"
         wait_strategy = wait_none() if is_test else wait_random_exponential(min=1, max=8)
         attempts = 1 if is_test else self.settings.max_retries
+
+        if api_base is not None:
+            kwargs["api_base"] = api_base
 
         # Retry loop covers only the connection / first-token phase.
         response = None
