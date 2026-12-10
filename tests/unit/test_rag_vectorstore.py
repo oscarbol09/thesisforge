@@ -170,6 +170,41 @@ def test_chroma_collection_name_sanitization():
     assert res.startswith("proj_")
 
 
+def test_chroma_collection_name_strips_underscore_after_truncation():
+    """Verify truncation cannot leave the collection name ending in an underscore."""
+    store = ChromaVectorStore(is_memory=True)
+    # The "-" replacement falls on the 50th sanitized character, so truncating
+    # before stripping used to leave a dangling underscore.
+    project_id = f"{'a' * 49}-suffix"
+    assert store._get_collection_name(project_id) == f"proj_{'a' * 49}"
+
+
+def test_chroma_collection_name_handles_empty_and_symbol_only_ids():
+    """Verify empty and symbol-only project ids fall back to a valid default name."""
+    store = ChromaVectorStore(is_memory=True)
+    for project_id in ("", "   ", "---!@#$---", "___"):
+        assert store._get_collection_name(project_id) == "proj_default"
+
+
+def test_chroma_collection_name_respects_exact_length_boundaries():
+    """Verify the 50-character boundary truncates and strips cleanly."""
+    store = ChromaVectorStore(is_memory=True)
+
+    exact_limit = store._get_collection_name("a" * 50)
+    assert exact_limit == f"proj_{'a' * 50}"
+    assert len(exact_limit) == 55
+
+    over_limit = store._get_collection_name(f"{'a' * 49}-more")
+    assert over_limit == f"proj_{'a' * 49}"
+
+
+def test_chroma_get_or_create_collection_accepts_truncated_name():
+    """Verify ChromaDB accepts the derived name when truncation hits an underscore."""
+    store = ChromaVectorStore(is_memory=True)
+    collection = store._get_or_create_collection(f"{'a' * 49}-suffix")
+    assert collection.name == f"proj_{'a' * 49}"
+
+
 def test_bm25_lexical_scoring_and_rrf():
     """Verify BM25 lexical scorer and Reciprocal Rank Fusion calculations."""
     from thesisforge.rag.vectorstore import compute_bm25_lexical_score, compute_rrf_rankings
