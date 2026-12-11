@@ -23,8 +23,6 @@ from thesisforge.models import ProjectStateDTO
 from thesisforge.repository.project_repository import ProjectRepository
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
     from thesisforge.repository.database import DatabaseManager
 
 logger = get_logger(__name__)
