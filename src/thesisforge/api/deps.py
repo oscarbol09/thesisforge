@@ -20,6 +20,7 @@ from thesisforge.rag.service import RAGService
 from thesisforge.repository.database import DatabaseManager
 from thesisforge.repository.jury_repository import JuryRepository
 from thesisforge.repository.keystore_repository import SecureKeyStoreRepository
+from thesisforge.repository.preferences_repository import LLMPreferencesRepository
 from thesisforge.repository.project_repository import ProjectRepository
 
 
@@ -51,6 +52,14 @@ def get_keystore_repository(
 ) -> SecureKeyStoreRepository:
     """Secure key store repository dependency."""
     return SecureKeyStoreRepository(db, vault)
+
+
+def get_preferences_repository(
+    db: DatabaseManager = Depends(get_db_manager),
+    owner_id: str = Depends(get_current_owner),
+) -> LLMPreferencesRepository:
+    """Owner-scoped LLM preference repository dependency."""
+    return LLMPreferencesRepository(db, owner_id)
 
 
 def get_llm_router(
