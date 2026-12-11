@@ -1,16 +1,20 @@
 """Unit tests for ExportService."""
 
 import asyncio
+import io
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from docx import Document
 
 from thesisforge.exceptions import ExportError, ProjectNotFoundError
 from thesisforge.export.service import ExportService
 from thesisforge.models import (
     AcademicLevel,
+    CitationDTO,
+    CitationStyle,
     ExportFormat,
     ExportOptionsDTO,
     ProjectPhase,
@@ -117,3 +121,37 @@ async def test_compile_project_docx_offloads_blocking_compiler(
     assert len(captured) == 1
     assert getattr(captured[0], "__func__", None) is ExportService.compile_project_state_docx
     assert len(docx_bytes) > 0
+
+
+def test_export_service_propagates_citation_style_to_compiler() -> None:
+    """The citation style selected in ExportOptionsDTO reaches the compiled document."""
+    project = ProjectStateDTO(
+        id="proj-export-style",
+        title="Tesis con Estilo Numérico",
+        sections=[
+            SectionDraftDTO(
+                section_id="sec-style",
+                chapter_number=1,
+                order_index=1,
+                title="Marco",
+                content="Evidencia (Turing, 1950).",
+                status=SectionStatus.APPROVED,
+            )
+        ],
+        validated_citations=[
+            CitationDTO(
+                id="cit-turing",
+                title="Computing Machinery",
+                authors=["Alan Turing"],
+                year=1950,
+            )
+        ],
+    )
+
+    docx_bytes = ExportService().compile_project_state_docx(
+        project,
+        ExportOptionsDTO(citation_style=CitationStyle.IEEE),
+    )
+
+    doc = Document(io.BytesIO(docx_bytes))
+    assert any("Evidencia [1]." in p.text for p in doc.paragraphs)

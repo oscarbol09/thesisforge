@@ -16,8 +16,21 @@ from docx.shared import Inches, Pt, RGBColor
 
 from thesisforge.drafting.sanitizer import sanitize_cell_value
 from thesisforge.exceptions import ExportError
-from thesisforge.models import CitationDTO, ExportOptionsDTO, ProjectStateDTO
+from thesisforge.export.numeric_citations import (
+    NumericCitationPlan,
+    build_numeric_citation_plan,
+    deduplicate_citations,
+)
+from thesisforge.models import CitationDTO, CitationStyle, ExportOptionsDTO, ProjectStateDTO
 from thesisforge.rag.apa_formatter import APA7Formatter
+from thesisforge.rag.ieee_formatter import IEEEFormatter
+from thesisforge.rag.vancouver_formatter import VancouverFormatter
+
+_STYLE_LABELS = {
+    CitationStyle.APA7: "APA 7ma edición",
+    CitationStyle.IEEE: "IEEE",
+    CitationStyle.VANCOUVER: "Vancouver",
+}
 
 if TYPE_CHECKING:
     from docx.document import Document as DocxDocument
@@ -90,19 +103,36 @@ class APA7DocxCompiler:
             key=lambda s: (s.chapter_number, s.order_index),
         )
 
+        numeric_plan: NumericCitationPlan | None = None
+        if opts.citation_style in (CitationStyle.IEEE, CitationStyle.VANCOUVER):
+            numeric_plan = build_numeric_citation_plan(
+                [section.content for section in sorted_sections],
+                project.validated_citations,
+                opts.citation_style,
+            )
+
         current_chapter: int | None = None
-        for section in sorted_sections:
+        for index, section in enumerate(sorted_sections):
             if current_chapter is not None and section.chapter_number != current_chapter:
                 # Chapter separator / page break between major chapters
                 doc.add_page_break()  # type: ignore[no-untyped-call]
 
             current_chapter = section.chapter_number
-            self._render_section(doc, section.title, section.content, opts)
+            content = numeric_plan.section_contents[index] if numeric_plan else section.content
+            self._render_section(doc, section.title, content, opts)
 
         # 7. References Section (if enabled)
         if opts.include_references and project.validated_citations:
             doc.add_page_break()  # type: ignore[no-untyped-call]
-            self._render_references(doc, project.validated_citations, opts)
+            if numeric_plan is not None:
+                self._render_numeric_references(
+                    doc,
+                    numeric_plan.numbered_citations,
+                    opts.citation_style,
+                    opts,
+                )
+            else:
+                self._render_references(doc, project.validated_citations, opts)
 
         return doc
 
@@ -171,7 +201,9 @@ class APA7DocxCompiler:
         props.title = self._sanitize_xml_text(project.title or "Tesis de Grado")
         props.author = self._sanitize_xml_text(options.author_name or "Investigador")
         props.subject = self._sanitize_xml_text(project.area_of_study or "Investigación Académica")
-        props.comments = "Documento académico estructurado bajo norma APA 7ma edición."
+        props.comments = (
+            f"Documento académico estructurado bajo norma {_STYLE_LABELS[options.citation_style]}."
+        )
         props.category = "Tesis de Grado"
         props.language = self._sanitize_xml_text(project.language or "es-ES")
 
@@ -686,30 +718,7 @@ class APA7DocxCompiler:
         """Render APA 7 References section with 0.5 in hanging indent and deduplication."""
         self._add_heading(doc, "Referencias", level=1, options=options)
 
-        # Deduplicate citations by clean DOI or (first_author, title, year)
-        seen_dois: set[str] = set()
-        seen_meta: set[str] = set()
-        unique_citations: list[CitationDTO] = []
-
-        for c in citations:
-            first_auth = c.authors[0].strip().lower() if c.authors else ""
-            clean_title = re.sub(r"[^\w\s]", "", (c.title or "").strip().lower())
-            meta_key = f"{first_auth}:{clean_title}:{c.year}"
-
-            clean_doi: str | None = None
-            if c.doi and c.doi.strip():
-                clean_doi = c.doi.strip().lower()
-                clean_doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", clean_doi)
-
-            is_duplicate = bool((clean_doi and clean_doi in seen_dois) or (meta_key in seen_meta))
-
-            if not is_duplicate:
-                if clean_doi:
-                    seen_dois.add(clean_doi)
-                seen_meta.add(meta_key)
-                unique_citations.append(c)
-
-        sorted_citations = APA7Formatter.sort_references(unique_citations)
+        sorted_citations = APA7Formatter.sort_references(deduplicate_citations(citations))
 
         for citation in sorted_citations:
             p = doc.add_paragraph()
@@ -725,6 +734,31 @@ class APA7DocxCompiler:
             else:
                 formatted_reference = APA7Formatter.format_reference_entry(citation)
                 self._add_inline_formatted_runs(p, formatted_reference, options)
+
+    def _render_numeric_references(
+        self,
+        doc: DocxDocument,
+        numbered_citations: list[tuple[CitationDTO, int]],
+        style: CitationStyle,
+        options: ExportOptionsDTO,
+    ) -> None:
+        """Render IEEE/Vancouver references in citation order with numeric labels."""
+        self._add_heading(doc, "Referencias", level=1, options=options)
+
+        for citation, number in numbered_citations:
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            p.paragraph_format.left_indent = Inches(0.5)
+            p.paragraph_format.first_line_indent = Inches(-0.5)
+            p.paragraph_format.line_spacing = options.line_spacing
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+
+            if style is CitationStyle.IEEE:
+                entry = IEEEFormatter.format_reference_entry(citation, number=number)
+            else:
+                entry = VancouverFormatter.format_reference_entry(citation, number=number)
+            self._add_inline_formatted_runs(p, entry, options)
 
     def _add_inline_formatted_runs(
         self,
