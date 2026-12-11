@@ -65,9 +65,14 @@ def get_preferences_repository(
 def get_llm_router(
     settings: AppSettings = Depends(get_settings),
     keystore: SecureKeyStoreRepository = Depends(get_keystore_repository),
+    preferences: LLMPreferencesRepository = Depends(get_preferences_repository),
 ) -> LLMRouter:
-    """LLM Router dependency."""
-    return LLMRouter(settings=settings, keystore_repo=keystore)
+    """LLM Router dependency wired to the owner's saved provider and model."""
+    return LLMRouter(
+        settings=settings,
+        keystore_repo=keystore,
+        preferences_repo=preferences,
+    )
 
 
 def get_advisor_service(
