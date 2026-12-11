@@ -1,12 +1,13 @@
 /**
  * ThesisForge — Export Component
- * Configures APA 7th Edition Word (.docx) compilation and handles binary blob file downloads.
+ * Configures APA 7 Word (.docx) and LaTeX / Overleaf compilation and handles binary blob downloads.
  */
 
 function exportComponent() {
   return {
     isExporting: false,
     isExportingBib: false,
+    isExportingLatex: false,
     isExportingBundle: false,
     options: {
       format: 'docx',
@@ -81,6 +82,63 @@ function exportComponent() {
         Alpine.store('app').toast('error', 'Error de Descarga', err.message);
       } finally {
         this.isExporting = false;
+      }
+    },
+
+    async downloadLatex() {
+      const project = Alpine.store('app').activeProject;
+      if (!project) return;
+
+      this.isExportingLatex = true;
+      try {
+        const token = localStorage.getItem('tf_instance_token');
+        const headers = {
+          'Content-Type': 'application/json',
+        };
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
+        const response = await fetch(`/api/export/projects/${project.id}/latex`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ...this.options,
+            format: 'latex',
+            year: Number(this.options.year) || null,
+          }),
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          const errMsg = errData.message || `Error HTTP ${response.status}`;
+          Alpine.store('app').toast('error', 'Error al exportar LaTeX', errMsg);
+          return;
+        }
+
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+
+        const contentDisposition = response.headers.get('Content-Disposition');
+        let filename = `tesis_${project.id}_latex.zip`;
+        if (contentDisposition && contentDisposition.includes('filename=')) {
+          filename = contentDisposition.split('filename=')[1].replace(/["']/g, '').trim();
+        }
+
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+
+        Alpine.store('app').toast('success', 'LaTeX Exportado', `El paquete "${filename}" está listo para compilar en Overleaf.`);
+      } catch (err) {
+        Alpine.store('app').toast('error', 'Error de Descarga', err.message);
+      } finally {
+        this.isExportingLatex = false;
       }
     },
 
@@ -185,7 +243,7 @@ function exportComponent() {
         return `
           <div class="card p-12 text-center max-w-md mx-auto space-y-4">
             <h3 class="font-bold text-lg text-[var(--text-primary)]">Ningún Proyecto Seleccionado</h3>
-            <p class="text-sm text-[var(--text-secondary)]">Selecciona un proyecto para exportar a Microsoft Word (.docx) o BibTeX (.bib).</p>
+            <p class="text-sm text-[var(--text-secondary)]">Selecciona un proyecto para exportar a Microsoft Word (.docx), LaTeX / Overleaf (.zip) o BibTeX (.bib).</p>
             <button class="btn btn-primary" @click="$store.app.activeTab = 'dashboard'">Ir al Panel de Proyectos</button>
           </div>
         `;
@@ -206,8 +264,8 @@ function exportComponent() {
                 <span>•</span>
                 <span>Exportación & Compilación Editorial</span>
               </div>
-              <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Compilador Editorial APA 7 & BibTeX</h2>
-              <p class="text-sm text-[var(--text-secondary)] mt-1">Genera un documento Word (.docx) oficial con normas APA 7ª Edition o exporta la bibliografía en formato BibTeX (.bib) para Zotero, Mendeley y Overleaf. También puedes exportar un respaldo completo (.thesisforge) del proyecto.</p>
+              <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Compilador Editorial APA 7, BibTeX & LaTeX</h2>
+              <p class="text-sm text-[var(--text-secondary)] mt-1">Genera un documento Word (.docx) con normas APA 7ª, un paquete LaTeX (.zip) listo para Overleaf o la bibliografía en BibTeX (.bib). También puedes exportar un respaldo completo (.thesisforge) del proyecto.</p>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
@@ -238,6 +296,28 @@ function exportComponent() {
             <span class="badge ${approvedSections === totalSections && totalSections > 0 ? 'badge-success' : 'badge-note'}">
               ${approvedSections === totalSections && totalSections > 0 ? 'Listo para entrega' : 'Compilación de borrador'}
             </span>
+          </div>
+
+          <!-- LaTeX / Overleaf Export Card -->
+          <div class="card p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-blue-200 dark:border-blue-900">
+            <div class="flex items-start gap-3">
+              <div class="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                TEX
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-[var(--text-primary)]">LaTeX / Overleaf (ZIP con .tex y .bib)</h3>
+                <p class="text-xs text-[var(--text-secondary)] mt-0.5">Incluye main.tex, un archivo por sección en chapters/ y references.bib con claves de citación estables. Descomprime el ZIP en Overleaf y compila con BibTeX.</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-outline btn-sm shrink-0 flex items-center justify-center gap-1.5"
+              @click="downloadLatex()"
+              :disabled="isExportingLatex"
+            >
+              <span x-show="!isExportingLatex">Exportar LaTeX (.zip)</span>
+              <span x-show="isExportingLatex">Generando .zip...</span>
+            </button>
           </div>
 
           <!-- Configuration Form Bento -->
@@ -279,6 +359,10 @@ function exportComponent() {
               <label class="flex items-center gap-2 cursor-pointer text-xs">
                 <input type="radio" name="export-format" value="docx" x-model="options.format" class="rounded text-blue-600">
                 <span class="font-medium text-[var(--text-primary)]">Microsoft Word (.docx)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer text-xs">
+                <input type="radio" name="export-format" value="latex" x-model="options.format" class="rounded text-blue-600">
+                <span class="font-medium text-[var(--text-primary)]">LaTeX / Overleaf (ZIP con .tex y .bib)</span>
               </label>
               <label class="flex items-center gap-2 cursor-pointer text-xs">
                 <input type="radio" name="export-format" value="thesisforge" x-model="options.format" class="rounded text-blue-600">
@@ -343,13 +427,15 @@ function exportComponent() {
               <button 
                 type="button"
                 class="btn btn-primary btn-lg w-full sm:w-auto flex items-center justify-center gap-2" 
-                @click="options.format === 'thesisforge' ? downloadThesisforge() : downloadDocx()" 
-                :disabled="isExporting || isExportingBundle"
+                @click="options.format === 'thesisforge' ? downloadThesisforge() : options.format === 'latex' ? downloadLatex() : downloadDocx()"
+                :disabled="isExporting || isExportingLatex || isExportingBundle"
               >
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                <span x-show="!isExporting && options.format !== 'thesisforge'">Compilar y Descargar Manuscrito (.docx)</span>
+                <span x-show="!isExporting && !isExportingLatex && options.format === 'docx'">Compilar y Descargar Manuscrito (.docx)</span>
+                <span x-show="!isExporting && !isExportingLatex && options.format === 'latex'">Exportar Paquete LaTeX (.zip)</span>
                 <span x-show="!isExporting && options.format === 'thesisforge'">Exportar Respaldo (.thesisforge)</span>
                 <span x-show="isExporting">Compilando documento APA 7...</span>
+                <span x-show="isExportingLatex">Generando paquete LaTeX...</span>
                 <span x-show="isExportingBundle">Exportando respaldo...</span>
               </button>
             </div>

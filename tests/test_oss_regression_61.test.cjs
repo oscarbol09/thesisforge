@@ -53,10 +53,11 @@ test('every toast type raised by the GUI has an icon branch', () => {
   }
 });
 
-test('exportComponent starts with both export flags idle', () => {
+test('exportComponent starts with every export flag idle', () => {
   const component = runInNewContext(`${readGui('js/export.js')}\nexportComponent()`, {});
 
   assert.equal(component.isExporting, false);
   assert.equal(component.isExportingBib, false);
+  assert.equal(component.isExportingLatex, false);
   assert.equal(typeof component.downloadBibtex, 'function');
 });
