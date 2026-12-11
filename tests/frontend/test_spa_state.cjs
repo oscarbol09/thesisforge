@@ -31,6 +31,27 @@ test('downloadDocx sends a null year and 11 pt for Calibri', async () => {
   assert.equal(body.font_size_pt, 11);
 });
 
+test('export component defaults to APA 7 and sends the selected citation style', async () => {
+  const plain = load('export.js', 'exportComponent', {});
+  assert.equal(plain.options.citation_style, 'apa7');
+
+  let body;
+  const app = { activeProject: { id: 'p1' }, toast() {} };
+  const component = load('export.js', 'exportComponent', {
+    Alpine: { store: () => app },
+    localStorage: { getItem: () => null },
+    fetch: async (path, options) => {
+      body = JSON.parse(options.body);
+      return { ok: false, status: 500, json: async () => ({}) };
+    },
+  });
+  component.options.citation_style = 'vancouver';
+
+  await component.downloadDocx();
+
+  assert.equal(body.citation_style, 'vancouver');
+});
+
 test('a saved custom model survives sync and is replaced only on return to the catalog', () => {
   const settings = { default_provider: 'openai', default_model: 'my/custom-model' };
   const catalog = [{ id: 'listed', recommended: true }];
