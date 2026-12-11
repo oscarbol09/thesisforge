@@ -1,5 +1,7 @@
 """Unit tests for PyWebView desktop launcher and port resolution."""
 
+import os
+import runpy
 import socket
 import sys
 from unittest.mock import MagicMock, patch
@@ -8,6 +10,7 @@ import pytest
 
 from thesisforge.cli import main
 from thesisforge.desktop.launcher import (
+    configure_bundled_static_paths,
     find_available_port,
     launch_desktop,
     wait_for_server,
@@ -54,15 +57,66 @@ def test_launch_desktop_successful_orchestration() -> None:
 
     with (
         patch.dict(sys.modules, {"webview": mock_webview}),
+        patch("thesisforge.desktop.launcher.configure_bundled_static_paths") as mock_configure,
         patch("thesisforge.desktop.launcher.start_server_thread") as mock_start_server,
         patch("thesisforge.desktop.launcher.wait_for_server", return_value=True) as mock_wait,
     ):
         launch_desktop(host="127.0.0.1", port=9123, debug=True)
 
+        mock_configure.assert_called_once_with()
         mock_start_server.assert_called_once_with(host="127.0.0.1", port=9123)
         mock_wait.assert_called_once_with(host="127.0.0.1", port=9123)
         mock_webview.create_window.assert_called_once()
         mock_webview.start.assert_called_once_with(debug=True)
+
+
+def test_configure_bundled_static_paths_uses_meipass(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a frozen launcher points settings at the bundled gui directory."""
+    bundle_gui = tmp_path / "bundle" / "gui"
+    bundle_gui.mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
+    monkeypatch.delenv("THESISFORGE_GUI_DIR", raising=False)
+
+    configure_bundled_static_paths()
+
+    assert os.environ["THESISFORGE_GUI_DIR"] == str(bundle_gui)
+
+
+def test_configure_bundled_static_paths_skips_non_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify source runs never override a user-provided gui directory."""
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delenv("THESISFORGE_GUI_DIR", raising=False)
+
+    configure_bundled_static_paths()
+
+    assert "THESISFORGE_GUI_DIR" not in os.environ
+
+
+def test_configure_bundled_static_paths_keeps_user_override(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify an explicit THESISFORGE_GUI_DIR survives the frozen defaults."""
+    (tmp_path / "bundle" / "gui").mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
+    monkeypatch.setenv("THESISFORGE_GUI_DIR", "custom-gui")
+
+    configure_bundled_static_paths()
+
+    assert os.environ["THESISFORGE_GUI_DIR"] == "custom-gui"
+
+
+def test_module_entrypoint_launches_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify `python -m thesisforge.desktop.launcher` invokes launch_desktop."""
+    monkeypatch.delitem(sys.modules, "thesisforge.desktop.launcher")
+    with (
+        patch.dict(sys.modules, {"webview": None}),
+        pytest.raises(ImportError, match="pywebview"),
+    ):
+        runpy.run_module("thesisforge.desktop.launcher", run_name="__main__")
 
 
 def test_cli_gui_subcommand_dispatch() -> None:

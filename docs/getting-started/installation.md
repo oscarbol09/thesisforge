@@ -17,6 +17,8 @@ thesisforge gui
 thesisforge run
 ```
 
+El wheel incluye `gui/` y `assets/` dentro del paquete `thesisforge`, así que la interfaz y el favicon se sirven desde cualquier directorio de trabajo. `THESISFORGE_GUI_DIR` sigue aceptando una ruta absoluta o relativa para apuntar a otra copia de la SPA.
+
 ---
 
 ## 2. Vía uv (Entorno de Desarrollo Rápido)
