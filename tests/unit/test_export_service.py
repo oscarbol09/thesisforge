@@ -1,6 +1,9 @@
 """Unit tests for ExportService."""
 
+import asyncio
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -89,3 +92,28 @@ async def test_export_service_save_project_docx(in_memory_db: DatabaseManager, t
     assert saved_path == target_file
     assert target_file.exists()
     assert target_file.stat().st_size > 0
+
+
+@pytest.mark.asyncio
+async def test_compile_project_docx_offloads_blocking_compiler(
+    in_memory_db: DatabaseManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DOCX compilation must run through asyncio.to_thread instead of the event loop."""
+    repo = ProjectRepository(in_memory_db, "local")
+    project = ProjectStateDTO(id="proj-export-offload-01", title="Tesis Offload")
+    await repo.create_project(project)
+    service = ExportService(db_manager=in_memory_db, project_repo=repo)
+
+    captured: list[Callable[..., Any]] = []
+    real_to_thread = asyncio.to_thread
+
+    async def spy(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        captured.append(func)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr("thesisforge.export.service.asyncio.to_thread", spy)
+    docx_bytes = await service.compile_project_docx(project.id)
+
+    assert len(captured) == 1
+    assert getattr(captured[0], "__func__", None) is ExportService.compile_project_state_docx
+    assert len(docx_bytes) > 0

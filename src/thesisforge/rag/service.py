@@ -213,13 +213,20 @@ class RAGService:
             rows = await cursor.fetchall()
         return [dict(row) for row in rows]
 
-    async def rebuild_chroma_from_sqlite(self, project_id: str) -> int:
+    async def rebuild_chroma_from_sqlite(
+        self, project_id: str, *, purge_existing: bool = False
+    ) -> int:
         """Re-index all INDEXED documents for a project from SQLite into ChromaDB.
 
-        Use after a Chroma data-loss event.  Returns the total number of chunks
-        re-indexed.  Documents whose status is PENDING or FAILED are skipped.
+        Use after a Chroma data-loss event or after restoring a project bundle.
+        When ``purge_existing`` is True the project's collection is removed first so
+        stale vectors from a replaced project state cannot survive the rebuild.
+        Returns the total number of chunks re-indexed. Documents whose status is
+        PENDING are skipped; FAILED documents are retried from their stored chunks.
         """
         await self.repo.get_project(project_id)
+        if purge_existing:
+            await self.vector_store.delete_project_collection(project_id)
         # Fetch all chunk rows for this project from SQLite
         async with self.db.get_connection() as conn:
             cursor = await conn.execute(
@@ -268,15 +275,23 @@ class RAGService:
 
         indexed_count = await self.vector_store.add_chunks(project_id=project_id, chunks=chunks)
 
-        # Mark all recovered documents as 'indexed'
-        doc_ids = {c.document_id for c in chunks}
-        for doc_id in doc_ids:
-            await self._upsert_index_status(
-                project_id=project_id,
-                document_id=doc_id,
-                status="indexed",
-                chunk_count=sum(1 for c in chunks if c.document_id == doc_id),
-            )
+        # Mark all recovered documents as 'indexed'. Update only lifecycle fields so
+        # title/doi/category restored from a bundle are not wiped by the rebuild.
+        chunk_counts: dict[str, int] = {}
+        for chunk in chunks:
+            chunk_counts[chunk.document_id] = chunk_counts.get(chunk.document_id, 0) + 1
+        now_str = format_iso_utc(utc_now())
+        async with self.db.get_connection() as conn:
+            for doc_id, chunk_count in chunk_counts.items():
+                await conn.execute(
+                    """
+                    UPDATE document_index_status
+                    SET status = 'indexed', chunk_count = ?, error_msg = NULL, updated_at = ?
+                    WHERE project_id = ? AND document_id = ?
+                    """,
+                    (chunk_count, now_str, project_id, doc_id),
+                )
+            await conn.commit()
 
         logger.info(
             "ChromaDB rebuilt from SQLite.",
