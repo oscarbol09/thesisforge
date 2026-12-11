@@ -10,6 +10,7 @@ function exportComponent() {
     isExportingBundle: false,
     options: {
       format: 'docx',
+      citation_style: 'apa7',
       include_cover_page: true,
       include_table_of_contents: true,
       include_references: true,
@@ -206,8 +207,8 @@ function exportComponent() {
                 <span>•</span>
                 <span>Exportación & Compilación Editorial</span>
               </div>
-              <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Compilador Editorial APA 7 & BibTeX</h2>
-              <p class="text-sm text-[var(--text-secondary)] mt-1">Genera un documento Word (.docx) oficial con normas APA 7ª Edition o exporta la bibliografía en formato BibTeX (.bib) para Zotero, Mendeley y Overleaf. También puedes exportar un respaldo completo (.thesisforge) del proyecto.</p>
+              <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Compilador Editorial de Tesis & BibTeX</h2>
+              <p class="text-sm text-[var(--text-secondary)] mt-1">Genera un documento Word (.docx) con estilo APA 7ª, IEEE o Vancouver, o exporta la bibliografía en BibTeX (.bib) para Zotero, Mendeley y Overleaf. También puedes exportar un respaldo completo (.thesisforge) del proyecto.</p>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
@@ -272,7 +273,20 @@ function exportComponent() {
               </div>
             </div>
 
-            <h3 class="font-bold text-base text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2 pt-4">Directrices Tipográficas APA 7</h3>
+            <h3 class="font-bold text-base text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2 pt-4">Estilo de Citación y Bibliografía</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pt-2">
+              <div>
+                <label for="export-citation-style" class="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">Estilo de Citas</label>
+                <select id="export-citation-style" x-model="options.citation_style" class="w-full text-xs">
+                  <option value="apa7">APA 7ª edición (Autor, año)</option>
+                  <option value="ieee">IEEE ([1], orden de aparición)</option>
+                  <option value="vancouver">Vancouver ((1), orden de citación)</option>
+                </select>
+              </div>
+            </div>
+
+            <h3 class="font-bold text-base text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-2 pt-4">Directrices Tipográficas</h3>
 
             <!-- Format Selection -->
             <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
@@ -349,7 +363,7 @@ function exportComponent() {
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                 <span x-show="!isExporting && options.format !== 'thesisforge'">Compilar y Descargar Manuscrito (.docx)</span>
                 <span x-show="!isExporting && options.format === 'thesisforge'">Exportar Respaldo (.thesisforge)</span>
-                <span x-show="isExporting">Compilando documento APA 7...</span>
+                <span x-show="isExporting">Compilando documento...</span>
                 <span x-show="isExportingBundle">Exportando respaldo...</span>
               </button>
             </div>

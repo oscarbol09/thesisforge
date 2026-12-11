@@ -319,12 +319,21 @@ class ExportFormat(StrEnum):
     BIBTEX = "bibtex"
 
 
+class CitationStyle(StrEnum):
+    """Supported citation and bibliography styles."""
+
+    APA7 = "apa7"
+    IEEE = "ieee"
+    VANCOUVER = "vancouver"
+
+
 class ExportOptionsDTO(BaseModel):
     """Configuration options for thesis compilation and document export."""
 
     model_config = ConfigDict(extra="ignore")
 
     format: ExportFormat = ExportFormat.DOCX
+    citation_style: CitationStyle = CitationStyle.APA7
     include_cover_page: bool = True
     include_table_of_contents: bool = True
     include_references: bool = True
