@@ -133,6 +133,8 @@ class AppSettings(BaseSettings):
     auth_disabled: bool = False  # Only honoured when environment == "development"
 
     # Web GUI & Static Assets
+    # Relative values are resolved against the installed package, the source
+    # checkout and finally the CWD (see thesisforge.resources.resolve_static_dir).
     gui_dir: str = "gui"
     cors_origins: list[str] = Field(
         default_factory=lambda: [

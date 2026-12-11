@@ -2,7 +2,6 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -43,6 +42,7 @@ from thesisforge.exceptions import (
 )
 from thesisforge.rag.cache import LiteratureCache
 from thesisforge.rag.resources import RAGServiceResources
+from thesisforge.resources import resolve_static_dir
 
 logger = get_logger(__name__)
 
@@ -366,22 +366,23 @@ def create_app() -> FastAPI:
         return {"version": __version__}
 
     # Static Assets Mounting
-    assets_path = Path("assets")
-    if assets_path.is_dir():
+    assets_path = resolve_static_dir("assets")
+    if assets_path is not None:
         app.mount("/assets", StaticFiles(directory=str(assets_path)), name="assets")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon_endpoint() -> Response:
-        fav = Path("assets/favicon.ico")
-        if fav.is_file():
-            from fastapi.responses import FileResponse
+        if assets_path is not None:
+            fav = assets_path / "favicon.ico"
+            if fav.is_file():
+                from fastapi.responses import FileResponse
 
-            return FileResponse(fav)
+                return FileResponse(fav)
         return Response(status_code=404)
 
     # Web SPA Static Files Mounting
-    gui_path = Path(settings.gui_dir)
-    if gui_path.is_dir():
+    gui_path = resolve_static_dir(settings.gui_dir)
+    if gui_path is not None:
         app.mount("/", StaticFiles(directory=str(gui_path), html=True), name="gui")
 
     return app

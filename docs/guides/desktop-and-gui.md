@@ -50,6 +50,7 @@ thesisforge gui --debug
 2. **Servidor en Hilo Daemon**: Inicia la API de FastAPI / Uvicorn en un subproceso en segundo plano.
 3. **Sondeo de Salud Asíncrono**: Verifica la disponibilidad del endpoint `/health` antes de renderizar la ventana.
 4. **Contenedor PyWebView**: Abre una ventana nativa del sistema operativo (usando WebView2 en Windows, WebKit2GTK en Linux o WebKit en macOS).
+5. **Resolución de Recursos**: En binarios congelados con PyInstaller, el lanzador localiza `gui/` y `assets/` dentro de `sys._MEIPASS`; en una instalación normal los busca en el paquete instalado y, como último recurso, en el directorio de trabajo.
 
 ---
 

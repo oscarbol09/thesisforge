@@ -15,7 +15,10 @@ RUN uv export --no-dev --no-hashes --output-file requirements.txt \
     && uv pip install --system --no-cache-dir -r requirements.txt \
     && rm requirements.txt
 
+# gui/ and assets/ are wheel inputs: hatchling force-includes them into the package.
 COPY src ./src
+COPY gui ./gui
+COPY assets ./assets
 
 RUN uv pip install --system --no-cache-dir --no-deps .
 

@@ -1,5 +1,7 @@
 """Integration tests for SPA static files serving and CORS configuration."""
 
+from pathlib import Path
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -50,6 +52,26 @@ async def test_serve_favicon_endpoint() -> None:
             "image" in response.headers.get("content-type", "").lower()
             or response.headers.get("content-type") == "application/octet-stream"
         )
+
+
+@pytest.mark.asyncio
+async def test_static_assets_resolve_outside_repository_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify GUI, favicon and assets are served from an unrelated working directory."""
+    monkeypatch.chdir(tmp_path)
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        root = await client.get("/")
+        assert root.status_code == 200
+        assert "ThesisForge" in root.text
+
+        favicon = await client.get("/favicon.ico")
+        assert favicon.status_code == 200
+
+        logo = await client.get("/assets/logo.png")
+        assert logo.status_code == 200
 
 
 @pytest.mark.asyncio

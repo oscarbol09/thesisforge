@@ -76,44 +76,46 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install dependencies (locked) and build tools
-        run: |
-          uv sync --locked --extra dev
-          uv run pip install build pyinstaller
+      - name: Install dependencies (locked)
+        run: uv sync --locked --extra dev
 
       - name: Verify Quality Gate (Fast Test Suite)
         run: uv run pytest tests/unit/ -v
 
       - name: Build Python Wheel and sdist (Ubuntu only)
         if: matrix.os == 'ubuntu-latest'
-        run: uv run python -m build
-
+        run: uv run --with build python -m build --outdir dist/packages
 
       - name: Build Standalone Desktop Binary with PyInstaller
+        shell: bash
+        env:
+          # PyInstaller expects ';' on Windows because ':' is a drive separator.
+          ADD_DATA_SEP: ${{ matrix.os == 'windows-latest' && ';' || ':' }}
         run: |
-          pyinstaller --noconfirm --onedir --windowed --name "${{ matrix.artifact_name }}" --collect-all chromadb --collect-all litellm --collect-all fitz --collect-all pymupdf --add-data "gui:gui" src/thesisforge/desktop/launcher.py
+          uv run --with pyinstaller pyinstaller --noconfirm --onedir --windowed \
+            --name "${{ matrix.artifact_name }}" \
+            --distpath dist/desktop \
+            --workpath build/pyinstaller \
+            --specpath build/pyinstaller \
+            --collect-all chromadb --collect-all litellm --collect-all fitz --collect-all pymupdf \
+            --add-data "gui${ADD_DATA_SEP}gui" \
+            --add-data "assets${ADD_DATA_SEP}assets" \
+            src/thesisforge/desktop/launcher.py
 
       - name: Fix macOS dyld LC_UUID
         if: matrix.os == 'macos-latest'
-        run: codesign -s - "dist/${{ matrix.artifact_name }}/${{ matrix.artifact_name }}" || true
+        run: codesign -s - "dist/desktop/${{ matrix.artifact_name }}/${{ matrix.artifact_name }}" || true
 
       - name: Compress Desktop Binary
         shell: bash
-        run: |
-          cd dist
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            tar -czvf "../${{ matrix.artifact_name }}.tar.gz" *
-          else
-            tar -czvf "../${{ matrix.artifact_name }}.tar.gz" *
-          fi
-          cd ..
+        run: tar -czvf "${{ matrix.artifact_name }}.tar.gz" -C dist/desktop "${{ matrix.artifact_name }}"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2.0.8
         with:
           files: |
-            dist/*.whl
-            dist/*.tar.gz
+            dist/packages/*.whl
+            dist/packages/*.tar.gz
             *.tar.gz
           generate_release_notes: true
         env:

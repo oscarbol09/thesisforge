@@ -2,9 +2,12 @@
 
 import contextlib
 import http.client
+import os
 import socket
+import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -12,6 +15,34 @@ import uvicorn
 from thesisforge.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def bundle_root() -> Path | None:
+    """Return the PyInstaller bundle directory when the process is frozen."""
+    if not getattr(sys, "frozen", False):
+        return None
+    bundle = getattr(sys, "_MEIPASS", None)
+    return Path(bundle) if bundle else None
+
+
+def configure_bundled_static_paths() -> None:
+    """Point settings at the ``--add-data`` copy of ``gui/`` inside a bundle.
+
+    PyInstaller extracts data files into ``sys._MEIPASS``, outside every path the
+    application resolves on its own. An explicit override keeps working when the
+    CLI has already initialised the cached settings, so the cache is cleared only
+    when the variable is actually set. User-provided values always win.
+    """
+    base = bundle_root()
+    if base is None:
+        return
+    gui_dir = base / "gui"
+    if not gui_dir.is_dir() or "THESISFORGE_GUI_DIR" in os.environ:
+        return
+    os.environ["THESISFORGE_GUI_DIR"] = str(gui_dir)
+    from thesisforge.config import get_settings
+
+    get_settings.cache_clear()
 
 
 def find_available_port(host: str = "127.0.0.1", default_port: int = 8000) -> int:
@@ -90,6 +121,9 @@ def launch_desktop(
     resolved_port = port if port > 0 else find_available_port(host=host)
     logger.info("Starting ThesisForge background server on http://%s:%s", host, resolved_port)
 
+    # Bundled assets must be visible before Uvicorn imports the FastAPI app.
+    configure_bundled_static_paths()
+
     # Launch background Uvicorn thread
     start_server_thread(host=host, port=resolved_port)
 
@@ -116,3 +150,7 @@ def launch_desktop(
     # Open PyWebView native GUI window
     webview.create_window(**window_kwargs)
     webview.start(debug=debug)
+
+
+if __name__ == "__main__":
+    launch_desktop()

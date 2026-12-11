@@ -67,6 +67,12 @@ docs = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/thesisforge"]
 
+# Ship the web UI and brand assets inside the package so importlib.resources can
+# find them after `pip install`; shared-data would land outside the package tree.
+[tool.hatch.build.targets.wheel.force-include]
+"gui" = "thesisforge/gui"
+"assets" = "thesisforge/assets"
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
