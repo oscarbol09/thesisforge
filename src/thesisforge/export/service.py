@@ -84,7 +84,8 @@ class ExportService:
                 f"Proyecto con ID '{project_id}' no encontrado para exportación LaTeX."
             )
 
-        return self.compile_project_state_latex(project, options)
+        # ZIP compression and markdown conversion are CPU-bound; keep the event loop free.
+        return await asyncio.to_thread(self.compile_project_state_latex, project, options)
 
     def compile_project_state_latex(
         self,

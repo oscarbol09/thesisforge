@@ -24,6 +24,19 @@ from thesisforge.repository.database import DatabaseManager
 from thesisforge.repository.project_repository import ProjectRepository
 
 
+def _capture_to_thread(monkeypatch: pytest.MonkeyPatch) -> list[Callable[..., Any]]:
+    """Record which callables the service offloads to a worker thread."""
+    captured: list[Callable[..., Any]] = []
+    real_to_thread = asyncio.to_thread
+
+    async def spy(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        captured.append(func)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr("thesisforge.export.service.asyncio.to_thread", spy)
+    return captured
+
+
 @pytest.mark.asyncio
 async def test_export_service_compile_project_docx(in_memory_db: DatabaseManager):
     """Verify ExportService compiles project by ID from database."""
@@ -157,16 +170,29 @@ async def test_compile_project_docx_offloads_blocking_compiler(
     await repo.create_project(project)
     service = ExportService(db_manager=in_memory_db, project_repo=repo)
 
-    captured: list[Callable[..., Any]] = []
-    real_to_thread = asyncio.to_thread
-
-    async def spy(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        captured.append(func)
-        return await real_to_thread(func, *args, **kwargs)
-
-    monkeypatch.setattr("thesisforge.export.service.asyncio.to_thread", spy)
+    captured = _capture_to_thread(monkeypatch)
     docx_bytes = await service.compile_project_docx(project.id)
 
     assert len(captured) == 1
     assert getattr(captured[0], "__func__", None) is ExportService.compile_project_state_docx
     assert len(docx_bytes) > 0
+
+
+@pytest.mark.asyncio
+async def test_compile_project_latex_offloads_blocking_compiler(
+    in_memory_db: DatabaseManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LaTeX ZIP compilation must run through asyncio.to_thread as DOCX does."""
+    repo = ProjectRepository(in_memory_db, "local")
+    project = ProjectStateDTO(id="proj-latex-offload-01", title="Tesis LaTeX Offload")
+    await repo.create_project(project)
+    service = ExportService(db_manager=in_memory_db, project_repo=repo)
+
+    captured = _capture_to_thread(monkeypatch)
+    archive = await service.compile_project_latex(
+        project.id, ExportOptionsDTO(format=ExportFormat.LATEX)
+    )
+
+    assert len(captured) == 1
+    assert getattr(captured[0], "__func__", None) is ExportService.compile_project_state_latex
+    assert zipfile.is_zipfile(io.BytesIO(archive))
