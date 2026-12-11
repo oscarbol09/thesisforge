@@ -1,6 +1,8 @@
 """Unit tests for ExportService."""
 
 import asyncio
+import io
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -70,6 +72,57 @@ async def test_export_service_unsupported_format(in_memory_db: DatabaseManager):
 
     with pytest.raises(ExportError):
         service.compile_project_state_docx(project, ExportOptionsDTO(format=ExportFormat.PDF))
+
+
+@pytest.mark.asyncio
+async def test_export_service_compile_project_latex(in_memory_db: DatabaseManager):
+    """Verify ExportService returns a LaTeX ZIP for a stored project."""
+    repo = ProjectRepository(in_memory_db, "local")
+    project = ProjectStateDTO(
+        id="proj-latex-svc-01",
+        title="Tesis para Overleaf",
+        sections=[
+            SectionDraftDTO(
+                section_id="sec-1",
+                chapter_number=1,
+                order_index=0,
+                title="Introducción",
+                content="Contenido inicial.",
+                status=SectionStatus.APPROVED,
+            )
+        ],
+    )
+    await repo.create_project(project)
+
+    service = ExportService(db_manager=in_memory_db, project_repo=repo)
+    archive = await service.compile_project_latex(
+        "proj-latex-svc-01", ExportOptionsDTO(format=ExportFormat.LATEX)
+    )
+
+    assert zipfile.is_zipfile(io.BytesIO(archive))
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        assert "main.tex" in bundle.namelist()
+
+
+@pytest.mark.asyncio
+async def test_export_service_latex_project_not_found(in_memory_db: DatabaseManager):
+    """Verify missing projects raise ProjectNotFoundError on LaTeX export."""
+    repo = ProjectRepository(in_memory_db, "local")
+    service = ExportService(db_manager=in_memory_db, project_repo=repo)
+
+    with pytest.raises(ProjectNotFoundError):
+        await service.compile_project_latex("missing-project")
+
+
+def test_export_service_latex_rejects_other_formats():
+    """Verify the LaTeX compiler refuses options targeting a different format."""
+    service = ExportService()
+
+    with pytest.raises(ExportError):
+        service.compile_project_state_latex(
+            ProjectStateDTO(id="proj-format-latex", title="Test Format"),
+            ExportOptionsDTO(format=ExportFormat.DOCX),
+        )
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from thesisforge.exceptions import ConfigurationError, ExportError, ProjectNotFoundError
 from thesisforge.export.bibtex_exporter import BibTeXExporter
 from thesisforge.export.docx_compiler import APA7DocxCompiler
+from thesisforge.export.latex_compiler import LatexCompiler
 from thesisforge.models import ExportFormat, ExportOptionsDTO, ProjectStateDTO
 from thesisforge.repository.project_repository import ProjectRepository
 
@@ -25,6 +26,7 @@ class ExportService:
         project_repo: ProjectRepository | None = None,
         compiler: APA7DocxCompiler | None = None,
         bibtex_exporter: BibTeXExporter | None = None,
+        latex_compiler: LatexCompiler | None = None,
         owner_id: str = "local",
     ) -> None:
         self.db = db_manager
@@ -33,6 +35,7 @@ class ExportService:
         )
         self.compiler = compiler or APA7DocxCompiler()
         self.bibtex_exporter = bibtex_exporter or BibTeXExporter()
+        self.latex_compiler = latex_compiler or LatexCompiler()
 
     async def compile_project_docx(
         self,
@@ -65,6 +68,37 @@ class ExportService:
             )
 
         return self.compiler.compile_to_bytes(project, opts)
+
+    async def compile_project_latex(
+        self,
+        project_id: str,
+        options: ExportOptionsDTO | None = None,
+    ) -> bytes:
+        """Fetch project from repository and compile to a LaTeX source ZIP."""
+        if not self.project_repo:
+            raise ConfigurationError("ProjectRepository no está inicializado en ExportService.")
+
+        project = await self.project_repo.get_project(project_id)
+        if not project:
+            raise ProjectNotFoundError(
+                f"Proyecto con ID '{project_id}' no encontrado para exportación LaTeX."
+            )
+
+        return self.compile_project_state_latex(project, options)
+
+    def compile_project_state_latex(
+        self,
+        project: ProjectStateDTO,
+        options: ExportOptionsDTO | None = None,
+    ) -> bytes:
+        """Compile a ProjectStateDTO instance into Overleaf-ready ZIP bytes."""
+        opts = options or ExportOptionsDTO()
+        if opts.format != ExportFormat.LATEX:
+            raise ExportError(
+                f"Formato de exportación no soportado por este compilador: {opts.format}"
+            )
+
+        return self.latex_compiler.compile_to_bytes(project, opts)
 
     async def save_project_docx(
         self,
