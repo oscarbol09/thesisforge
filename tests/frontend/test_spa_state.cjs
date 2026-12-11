@@ -16,6 +16,7 @@ test('downloadDocx sends a null year and 11 pt for Calibri', async () => {
   const app = { activeProject: { id: 'p1' }, toast() {} };
   const component = load('export.js', 'exportComponent', {
     Alpine: { store: () => app },
+    localStorage: { getItem: () => null },
     fetch: async (path, options) => {
       body = JSON.parse(options.body);
       return { ok: false, status: 500, json: async () => ({}) };

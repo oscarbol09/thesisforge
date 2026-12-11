@@ -16,6 +16,7 @@ test('renders streamed drafting text and the completed section word count', asyn
   const editor = runInNewContext(source + '\ndraftingComponent();', {
     Alpine: { store: () => app },
     window: { location: { protocol: 'http:', host: 'localhost' } },
+    localStorage: { getItem: () => null },
     WebSocket: class {},
   }, { filename });
   editor.selectedSectionId = 'sec_1_1';
