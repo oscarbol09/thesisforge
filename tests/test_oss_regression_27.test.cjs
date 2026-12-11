@@ -18,6 +18,9 @@ test('the drafting audit control requests the selected saved section and discard
       requests.push([options.method || 'GET', path]);
       return new Promise(resolve => { respond = resolve; });
     },
+    escapeHtml: (value) => String(value ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#039;'),
   };
   const context = vm.createContext({ Alpine: { store: () => app } });
   vm.runInContext(readFileSync(join(__dirname, '../gui/js/drafting.js'), 'utf8'), context);

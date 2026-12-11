@@ -21,6 +21,9 @@ test('switching projects replaces view state and shows the selected project audi
   const app = {
     activeProject: { id: 'a', research_problem: 'Problema A' },
     api: async (path) => responses[path],
+    escapeHtml: (value) => String(value ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#039;'),
   };
   const switches = [];
   const [advisor, drafting, jury, defense] = ['advisor', 'drafting', 'jury', 'defense'].map((name) => {

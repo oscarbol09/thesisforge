@@ -29,6 +29,9 @@ test('Step 6 controls update the fields sent when saving an advisor step', async
       return {};
     },
     toast() {},
+    escapeHtml: (value) => String(value ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#039;'),
     async refreshActiveProject() {
       this.activeProject = { ...project, ...submitted.form_data };
     },

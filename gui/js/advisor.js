@@ -395,7 +395,8 @@ function advisorComponent() {
     },
 
     render() {
-      const project = Alpine.store('app').activeProject;
+      const app = Alpine.store('app');
+      const project = app.activeProject;
       if (!project) {
         return `
           <div class="card p-12 text-center max-w-md mx-auto space-y-4">
@@ -406,7 +407,8 @@ function advisorComponent() {
         `;
       }
 
-      const progressPct = this.statusData?.progress_percentage || 0;
+      const rawProgressPct = Number(this.statusData?.progress_percentage);
+      const progressPct = Number.isFinite(rawProgressPct) ? rawProgressPct : 0;
       const audit = this.statusData?.audit;
       const allSteps = ['setup', 'topic_and_area', 'problem_statement', 'research_question', 'objectives', 'hypothesis', 'methodology_design', 'consistency_audit', 'approved'];
       const approach = this.formData.methodology.approach || 'cuantitativo';
@@ -422,9 +424,9 @@ function advisorComponent() {
                 <span>•</span>
                 <span>Asesor Metodológico Socrático</span>
                 <span>•</span>
-                <span class="text-blue-600 dark:text-blue-400 capitalize">${approach}</span>
+                <span class="text-blue-600 dark:text-blue-400 capitalize">${app.escapeHtml(approach)}</span>
               </div>
-              <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">${project.title || 'Proyecto de Investigación'}</h2>
+              <h2 class="text-2xl font-bold tracking-tight text-[var(--text-primary)]">${app.escapeHtml(project.title || 'Proyecto de Investigación')}</h2>
               <p class="text-sm text-[var(--text-secondary)] mt-1">Estructura la base epistemológica, metodológica y operativa con rigor científico.</p>
             </div>
             
@@ -482,8 +484,8 @@ function advisorComponent() {
               <div class="card">
                 <div class="card-header flex items-center justify-between">
                   <div>
-                    <h3 class="font-bold text-base text-[var(--text-primary)]">${this.stepLabels[this.currentStep]}</h3>
-                    <p class="text-xs text-[var(--text-secondary)] mt-0.5">${this.stepDescriptions[this.currentStep]}</p>
+                    <h3 class="font-bold text-base text-[var(--text-primary)]">${app.escapeHtml(this.stepLabels[this.currentStep])}</h3>
+                    <p class="text-xs text-[var(--text-secondary)] mt-0.5">${app.escapeHtml(this.stepDescriptions[this.currentStep])}</p>
                   </div>
                 </div>
 
@@ -975,7 +977,7 @@ function advisorComponent() {
                             ${audit.is_consistent ? 'Congruente' : 'Requiere revisión'} · ${Number(audit.score)}/100
                           </p>
                           <ul class="list-disc space-y-1 pl-5">${audit.issues.map(issue =>
-                            `<li>${issue.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</li>`).join('')}</ul>
+                            `<li>${app.escapeHtml(issue)}</li>`).join('')}</ul>
                         ` : '<p>Auditoría aún no disponible.</p>'}
                       </div>
                     </div>
