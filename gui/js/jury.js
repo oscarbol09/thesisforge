@@ -95,7 +95,8 @@ function juryComponent() {
     },
 
     render() {
-      const project = Alpine.store('app').activeProject;
+      const app = Alpine.store('app');
+      const project = app.activeProject;
       if (!project) {
         return `
           <div class="card p-12 text-center max-w-md mx-auto space-y-4">
@@ -155,8 +156,8 @@ function juryComponent() {
               <div class="card p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-l-4 ${report.overall_score >= 80 ? 'border-l-emerald-500' : 'border-l-amber-500'}">
                 <div class="space-y-1">
                   <div class="flex items-center gap-3">
-                    <span class="${this.getVerdictBadgeClass(report.verdict)}">${this.getVerdictLabel(report.verdict)}</span>
-                    <span class="text-xs text-[var(--text-muted)]">ID Informe: <code class="font-mono text-[11px]">${report.id}</code></span>
+                    <span class="${this.getVerdictBadgeClass(report.verdict)}">${app.escapeHtml(this.getVerdictLabel(report.verdict))}</span>
+                    <span class="text-xs text-[var(--text-muted)]">ID Informe: <code class="font-mono text-[11px]">${app.escapeHtml(report.id)}</code></span>
                   </div>
                   <h3 class="text-xl font-bold text-[var(--text-primary)]">Dictamen Oficial del Tribunal Académico</h3>
                 </div>
@@ -170,7 +171,7 @@ function juryComponent() {
               <!-- Dictamen Synthesis -->
               <div class="card p-5 space-y-2 bg-[var(--bg-subtle)]">
                 <h4 class="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)]">Síntesis del Dictamen</h4>
-                <p class="text-sm text-[var(--text-primary)] leading-relaxed">${report.summary_dictamen}</p>
+                <p class="text-sm text-[var(--text-primary)] leading-relaxed">${app.escapeHtml(report.summary_dictamen)}</p>
               </div>
 
               <!-- 4 Jurors Dimensional Scores Grid -->
@@ -179,26 +180,26 @@ function juryComponent() {
                   <div class="card p-5 space-y-4">
                     <div class="flex items-start justify-between pb-3 border-b border-[var(--border-subtle)]">
                       <div>
-                        <span class="text-[10px] font-mono uppercase text-blue-600 font-semibold">${this.getJurorRoleLabel(eval.juror_role)}</span>
-                        <h4 class="font-bold text-base text-[var(--text-primary)]">${eval.juror_name}</h4>
-                        <p class="text-xs text-[var(--text-secondary)]">${eval.dimension_name}</p>
+                        <span class="text-[10px] font-mono uppercase text-blue-600 font-semibold">${app.escapeHtml(this.getJurorRoleLabel(eval.juror_role))}</span>
+                        <h4 class="font-bold text-base text-[var(--text-primary)]">${app.escapeHtml(eval.juror_name)}</h4>
+                        <p class="text-xs text-[var(--text-secondary)]">${app.escapeHtml(eval.dimension_name)}</p>
                       </div>
                       <span class="text-lg font-bold tabular-nums ${eval.score >= 80 ? 'text-emerald-600' : 'text-amber-600'}">${eval.score.toFixed(0)} pts</span>
                     </div>
 
-                    <p class="text-xs text-[var(--text-secondary)] leading-relaxed">${eval.feedback}</p>
+                    <p class="text-xs text-[var(--text-secondary)] leading-relaxed">${app.escapeHtml(eval.feedback)}</p>
 
                     <div class="grid grid-cols-2 gap-3 text-xs pt-2">
                       <div>
                         <p class="font-semibold text-emerald-600 text-[11px] mb-1">Fortalezas:</p>
                         <ul class="list-disc list-inside space-y-0.5 text-[var(--text-secondary)] text-[11px]">
-                          ${(eval.strengths || []).map(s => `<li>${s}</li>`).join('')}
+                          ${(eval.strengths || []).map(s => `<li>${app.escapeHtml(s)}</li>`).join('')}
                         </ul>
                       </div>
                       <div>
                         <p class="font-semibold text-amber-600 text-[11px] mb-1">Observaciones:</p>
                         <ul class="list-disc list-inside space-y-0.5 text-[var(--text-secondary)] text-[11px]">
-                          ${(eval.flaws || []).map(f => `<li>${f}</li>`).join('')}
+                          ${(eval.flaws || []).map(f => `<li>${app.escapeHtml(f)}</li>`).join('')}
                         </ul>
                       </div>
                     </div>
@@ -216,13 +217,13 @@ function juryComponent() {
                     ${report.issues.map(iss => `
                       <div class="p-4 space-y-2 text-xs">
                         <div class="flex items-center justify-between">
-                          <span class="badge badge-${iss.severity === 'critical' ? 'critical' : iss.severity === 'major' ? 'major' : 'minor'}">${iss.severity}</span>
-                          <span class="text-[var(--text-muted)] font-mono text-[11px]">${iss.chapter_or_section}</span>
+                          <span class="badge badge-${iss.severity === 'critical' ? 'critical' : iss.severity === 'major' ? 'major' : 'minor'}">${app.escapeHtml(iss.severity)}</span>
+                          <span class="text-[var(--text-muted)] font-mono text-[11px]">${app.escapeHtml(iss.chapter_or_section)}</span>
                         </div>
-                        <h5 class="font-bold text-sm text-[var(--text-primary)]">${iss.title}</h5>
-                        <p class="text-[var(--text-secondary)]">${iss.description}</p>
+                        <h5 class="font-bold text-sm text-[var(--text-primary)]">${app.escapeHtml(iss.title)}</h5>
+                        <p class="text-[var(--text-secondary)]">${app.escapeHtml(iss.description)}</p>
                         <div class="p-2.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] mt-1">
-                          <strong class="text-blue-600">Recomendación:</strong> ${iss.recommendation}
+                          <strong class="text-blue-600">Recomendación:</strong> ${app.escapeHtml(iss.recommendation)}
                         </div>
                       </div>
                     `).join('')}

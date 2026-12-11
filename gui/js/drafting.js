@@ -111,6 +111,7 @@ function draftingComponent() {
     },
 
     getSectionStatusBadge(status) {
+      const app = Alpine.store('app');
       const badges = {
         pending: 'badge-setup',
         in_progress: 'badge-orientation',
@@ -123,7 +124,7 @@ function draftingComponent() {
         ready_for_review: 'Para Revisión',
         approved: 'Aprobado',
       };
-      return `<span class="badge ${badges[status] || 'badge-setup'} text-[10px]">${labels[status] || status}</span>`;
+      return `<span class="badge ${badges[status] || 'badge-setup'} text-[10px]">${app.escapeHtml(labels[status] || status)}</span>`;
     },
 
     async toggleStyleAudit() {
@@ -286,7 +287,8 @@ function draftingComponent() {
     },
 
     render() {
-      const project = Alpine.store('app').activeProject;
+      const app = Alpine.store('app');
+      const project = app.activeProject;
       if (!project) {
         return `
           <div class="card p-12 text-center max-w-md mx-auto space-y-4">
@@ -365,12 +367,13 @@ function draftingComponent() {
                         const isSelected = this.selectedSectionId === sec.section_id;
                         return `
                           <button 
-                            @click="selectSection('${sec.section_id}')"
+                            @click="selectSection($el.dataset.sectionId)"
+                            data-section-id="${app.escapeHtml(sec.section_id)}"
                             class="w-full p-3 text-left transition-colors flex items-start justify-between gap-2 text-xs ${isSelected ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400 font-semibold' : 'hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)]'}"
                           >
                             <div class="space-y-0.5 min-w-0">
-                              <p class="truncate text-[var(--text-primary)]">${sec.title}</p>
-                              <p class="text-[10px] text-[var(--text-muted)] font-mono">${sec.word_count || 0} palabras</p>
+                              <p class="truncate text-[var(--text-primary)]">${app.escapeHtml(sec.title)}</p>
+                              <p class="text-[10px] text-[var(--text-muted)] font-mono">${Number(sec.word_count) || 0} palabras</p>
                             </div>
                             ${this.getSectionStatusBadge(sec.status)}
                           </button>
@@ -390,11 +393,11 @@ function draftingComponent() {
                   <!-- Section Header -->
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-[var(--border-subtle)] gap-2">
                     <div>
-                      <span class="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Capítulo ${this.selectedSection.chapter_number} • Sección</span>
-                      <h3 class="text-lg font-bold text-[var(--text-primary)]">${this.selectedSection.title}</h3>
+                      <span class="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Capítulo ${Number(this.selectedSection.chapter_number) || 0} • Sección</span>
+                      <h3 class="text-lg font-bold text-[var(--text-primary)]">${app.escapeHtml(this.selectedSection.title)}</h3>
                     </div>
                     <div class="flex items-center gap-3">
-                      <span class="text-xs text-[var(--text-muted)]">Palabras: <strong class="tabular-nums text-[var(--text-primary)]">${this.selectedSection.word_count || 0}</strong></span>
+                      <span class="text-xs text-[var(--text-muted)]">Palabras: <strong class="tabular-nums text-[var(--text-primary)]">${Number(this.selectedSection.word_count) || 0}</strong></span>
                       ${this.getSectionStatusBadge(this.selectedSection.status)}
                     </div>
                   </div>

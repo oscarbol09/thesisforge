@@ -258,7 +258,8 @@ function defenseComponent() {
     },
 
     render() {
-      const project = Alpine.store('app').activeProject;
+      const app = Alpine.store('app');
+      const project = app.activeProject;
       if (!project) {
         return `
           <div class="card p-12 text-center max-w-md mx-auto space-y-4">
@@ -329,7 +330,7 @@ function defenseComponent() {
                   </div>
                   <div>
                     <h4 class="font-bold text-sm text-[var(--text-primary)]">Turno Actual: ${session.current_turn_index + 1} de ${session.total_turns}</h4>
-                    <p class="text-xs text-[var(--text-muted)]">Estado: <span class="font-semibold text-blue-600">${this.getDefenseStatusLabel(session.status)}</span></p>
+                    <p class="text-xs text-[var(--text-muted)]">Estado: <span class="font-semibold text-blue-600">${app.escapeHtml(this.getDefenseStatusLabel(session.status))}</span></p>
                   </div>
                 </div>
 
@@ -353,11 +354,11 @@ function defenseComponent() {
                       </div>
                       <div class="space-y-1.5 flex-1">
                         <div class="flex items-center gap-2">
-                          <span class="font-bold text-sm text-[var(--text-primary)]">${t.juror_name}</span>
-                          <span class="badge badge-note text-[10px]">${this.getJurorRoleLabel(t.juror_role)}</span>
-                          <span class="text-xs text-[var(--text-muted)]">• Eje: ${t.focus_area}</span>
+                          <span class="font-bold text-sm text-[var(--text-primary)]">${app.escapeHtml(t.juror_name)}</span>
+                          <span class="badge badge-note text-[10px]">${app.escapeHtml(this.getJurorRoleLabel(t.juror_role))}</span>
+                          <span class="text-xs text-[var(--text-muted)]">• Eje: ${app.escapeHtml(t.focus_area)}</span>
                         </div>
-                        <p class="text-sm font-medium text-[var(--text-primary)] leading-relaxed">${t.question}</p>
+                        <p class="text-sm font-medium text-[var(--text-primary)] leading-relaxed">${app.escapeHtml(t.question)}</p>
                       </div>
                     </div>
 
@@ -369,7 +370,7 @@ function defenseComponent() {
                         </div>
                         <div class="space-y-1 flex-1">
                           <span class="font-semibold text-xs text-[var(--text-muted)]">Tu Réplica:</span>
-                          <p class="text-xs text-[var(--text-secondary)] leading-relaxed">${t.student_answer}</p>
+                          <p class="text-xs text-[var(--text-secondary)] leading-relaxed">${app.escapeHtml(t.student_answer)}</p>
                         </div>
                       </div>
                     ` : ''}
@@ -381,7 +382,7 @@ function defenseComponent() {
                           <span class="font-semibold text-blue-600">Evaluación del Jurado:</span>
                           <span class="font-bold tabular-nums ${t.turn_score >= 80 ? 'text-emerald-600' : 'text-amber-600'}">Calificación: ${t.turn_score?.toFixed(0) || 0} pts</span>
                         </div>
-                        <p class="text-[var(--text-secondary)] leading-relaxed">${t.juror_feedback}</p>
+                        <p class="text-[var(--text-secondary)] leading-relaxed">${app.escapeHtml(t.juror_feedback)}</p>
                       </div>
                     ` : ''}
 
@@ -428,7 +429,7 @@ function defenseComponent() {
                   </div>
                   <div>
                     <h3 class="font-bold text-lg text-emerald-900 dark:text-emerald-200">Sustentación Oral Culminada</h3>
-                    <p class="text-sm text-emerald-700 dark:text-emerald-300 mt-1">${session.final_remarks || 'Has completado todos los turnos de sustentación con éxito.'}</p>
+                    <p class="text-sm text-emerald-700 dark:text-emerald-300 mt-1">${app.escapeHtml(session.final_remarks || 'Has completado todos los turnos de sustentación con éxito.')}</p>
                   </div>
                 </div>
               ` : ''}

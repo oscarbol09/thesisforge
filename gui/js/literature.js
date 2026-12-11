@@ -100,14 +100,17 @@ function literatureComponent() {
       }
     },
 
-    async deleteCitation(citation) {
+    async deleteCitation(citationId) {
       const project = Alpine.store('app').activeProject;
       if (!project) return;
+      const citation = (project.validated_citations || [])
+        .find(c => String(c.id) === String(citationId));
+      if (!citation) return;
       if (!confirm(`¿Deseas desvincular la cita "${citation.title?.slice(0, 50)}..." del proyecto?`)) {
         return;
       }
       try {
-        await Alpine.store('app').api(`/api/literature/projects/${project.id}/citations/${citation.id}`, {
+        await Alpine.store('app').api(`/api/literature/projects/${project.id}/citations/${encodeURIComponent(citation.id)}`, {
           method: 'DELETE'
         });
         Alpine.store('app').toast('success', 'Cita desvinculada', 'La referencia bibliográfica fue removida del proyecto.');
@@ -343,7 +346,8 @@ function literatureComponent() {
     },
 
     render() {
-      const project = Alpine.store('app').activeProject;
+      const app = Alpine.store('app');
+      const project = app.activeProject;
       if (!project) {
         return `
           <div class="card p-12 text-center max-w-md mx-auto space-y-4">
@@ -652,19 +656,20 @@ function literatureComponent() {
                       <div class="space-y-1 flex-1">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="badge ${c.source === 'local_pdf' ? 'badge-success' : 'badge-note'} text-[10px]">
-                            ${c.source === 'local_pdf' ? '📄 PDF Local' : (c.source || 'academic')}
+                            ${c.source === 'local_pdf' ? '📄 PDF Local' : app.escapeHtml(c.source || 'academic')}
                           </span>
-                          <span class="text-xs font-semibold text-[var(--text-muted)]">${c.year || 's.f.'}</span>
+                          <span class="text-xs font-semibold text-[var(--text-muted)]">${app.escapeHtml(c.year || 's.f.')}</span>
                         </div>
-                        <h4 class="font-bold text-sm text-[var(--text-primary)]">${c.title}</h4>
-                        <p class="text-xs text-[var(--text-secondary)]">${(c.authors || []).join(', ')}</p>
+                        <h4 class="font-bold text-sm text-[var(--text-primary)]">${app.escapeHtml(c.title)}</h4>
+                        <p class="text-xs text-[var(--text-secondary)]">${app.escapeHtml((c.authors || []).join(', '))}</p>
                       </div>
                       
                       <div class="flex items-center gap-2 shrink-0">
                         <span class="text-xs font-mono text-[var(--text-muted)]">#${idx + 1}</span>
                         <button 
                           class="btn btn-ghost btn-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
-                          @click="deleteCitation(${JSON.stringify(c).replace(/"/g, '&quot;')})"
+                          @click="deleteCitation($el.dataset.citationId)"
+                          data-citation-id="${app.escapeHtml(c.id)}"
                           title="Eliminar cita del proyecto"
                         >
                           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -675,13 +680,13 @@ function literatureComponent() {
                     ${c.apa_formatted ? `
                       <div class="p-3 rounded bg-[var(--bg-subtle)] text-xs border border-[var(--border-subtle)]">
                         <p class="font-semibold text-blue-600 dark:text-blue-400 mb-0.5">Formato APA 7ª Edición:</p>
-                        <p class="italic text-[var(--text-primary)] font-serif">${c.apa_formatted}</p>
+                        <p class="italic text-[var(--text-primary)] font-serif">${app.escapeHtml(c.apa_formatted)}</p>
                       </div>
                     ` : ''}
 
                     <div class="flex items-center gap-4 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--border-subtle)] flex-wrap">
-                      ${c.journal ? `<span>${c.journal}</span>` : ''}
-                      ${c.doi ? `<a href="https://doi.org/${c.doi}" target="_blank" class="text-blue-600 hover:underline font-mono text-[11px]">DOI: ${c.doi}</a>` : ''}
+                      ${c.journal ? `<span>${app.escapeHtml(c.journal)}</span>` : ''}
+                      ${c.doi ? `<a href="https://doi.org/${app.escapeHtml(c.doi)}" target="_blank" class="text-blue-600 hover:underline font-mono text-[11px]">DOI: ${app.escapeHtml(c.doi)}</a>` : ''}
                     </div>
                   </div>
                 `).join('')}
