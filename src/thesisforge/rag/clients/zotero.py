@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+
+import httpx
 
 from thesisforge.models import AcademicSearchResultDTO
 
@@ -36,7 +38,7 @@ def _normalize_doi(doi: str | None) -> str | None:
 
 def _normalize_title(title: str) -> str:
     """Normalize title for fuzzy deduplication."""
-    return re.sub(r"[^\w\s]", "", title.lower()).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", "", title.lower())).strip()
 
 
 def _normalize_authors(raw: Any) -> list[str]:
@@ -55,12 +57,17 @@ def _normalize_authors(raw: Any) -> list[str]:
                 elif given:
                     result.append(given.strip())
             elif isinstance(item, str):
-                item = item.strip()
-                if item:
-                    result.append(item)
+                for author in item.split(";"):
+                    author = author.strip()
+                    if author:
+                        result.append(author)
         return result
     if isinstance(raw, str):
-        return [a.strip() for a in raw.split(";") if a.strip()]
+        authors = [a.strip() for a in raw.split(";") if a.strip()]
+        normalized: list[str] = []
+        for author in authors:
+            normalized.extend(a.strip() for a in author.split(" and ") if a.strip())
+        return normalized
     return []
 
 
@@ -190,19 +197,17 @@ def _parse_ris_file(filepath: str | Path) -> list[AcademicSearchResultDTO]:
         }:
             tag = line[:4].strip()
             value = line[4:].strip()
+            if value.startswith("- "):
+                value = value[2:].strip()
             if current is None:
                 current = {}
             if tag not in current:
                 current[tag] = []
             current[tag].append(value)
-        elif line.strip() == "" or line.strip() == "ER  ":
-            if current is not None and current:
-                entries.append(current)
-                current = None
-        elif line.strip() == "" or line.strip() == "ER  ":
+        elif line.strip() == "ER  " or line.strip() == "":
             if current:
                 entries.append(current)
-                current = {}
+                current = None
         else:
             # Continuation / other tags – ignore gracefully
             pass
@@ -210,18 +215,18 @@ def _parse_ris_file(filepath: str | Path) -> list[AcademicSearchResultDTO]:
     if current:
         entries.append(current)
 
+    def first(entry: dict[str, list[str]], tag: str) -> str:
+        values = entry.get(tag, [])
+        return values[0] if values else ""
+
     dto_results: list[AcademicSearchResultDTO] = []
     for entry in entries:
-        # Map RIS type
-        entry.get("TY", "").lower().rstrip()
-        # Normalise known types
-
-        title = entry.get("TI", "").strip()
-        authors_raw = entry.get("AU", "")
-        year_raw = entry.get("PY", "")
-        doi_raw = entry.get("DO", "")
-        url_raw = entry.get("UR", "")
-        abstract_raw = entry.get("AB", "")
+        title = first(entry, "TI")
+        authors_raw = entry.get("AU", [])
+        year_raw = first(entry, "PY")
+        doi_raw = first(entry, "DO")
+        url_raw = first(entry, "UR")
+        abstract_raw = first(entry, "AB")
 
         authors = _normalize_authors(authors_raw) if authors_raw else []
 
@@ -232,7 +237,7 @@ def _parse_ris_file(filepath: str | Path) -> list[AcademicSearchResultDTO]:
             paper_id=f"ris:{title[:40].lower().replace(' ', '-')}",
             title=title,
             authors=authors or [],
-            year=int(year_raw) if year_raw and year_raw.isdigit() else None,
+            year=int(year_raw) if year_raw.isdigit() else None,
             doi=_normalize_doi(doi_raw) if doi_raw else None,
             url=url_raw.strip() if url_raw else None,
             abstract=abstract_raw.strip() if abstract_raw else None,
@@ -347,7 +352,7 @@ def _read_zotero_sqlite(db_path: str | Path) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     try:
 
-        async def _reader():
+        async def _reader() -> None:
             async with aiosqlite.connect(str(db_path)) as conn:
                 await conn.execute("PRAGMA journal_mode=OFF")
                 await conn.execute(
@@ -480,12 +485,10 @@ class BetterBibTeXLocalAPI:
     def __init__(self, base_url: str = "http://localhost:23119/api", timeout: float = 5.0):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-        self._http = None
+        self._http: httpx.AsyncClient | None = None
 
-    async def _get_client(self):
+    async def _get_client(self) -> httpx.AsyncClient:
         if self._http is None:
-            import httpx
-
             self._http = httpx.AsyncClient(timeout=self.timeout)
         return self._http
 
@@ -505,7 +508,7 @@ class BetterBibTeXLocalAPI:
                 timeout=self.timeout,
             )
             if resp.status_code == 200:
-                return resp.json()
+                return cast("dict[str, Any]", resp.json())
         except Exception:
             pass
         return None
@@ -522,7 +525,7 @@ class BetterBibTeXLocalAPI:
         Returns:
             List of item dicts with BibTeX-encoded metadata.
         """
-        params = {"limit": limit}
+        params: dict[str, Any] = {"limit": limit}
         if item_types:
             params["type"] = ",".join(item_types)
         data = await self._get("items", params=params)
@@ -542,7 +545,7 @@ class BetterBibTeXLocalAPI:
                 timeout=self.timeout,
             )
             if resp.status_code == 200:
-                return resp.text
+                return str(resp.text)
         except Exception:
             pass
         return None

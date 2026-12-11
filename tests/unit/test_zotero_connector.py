@@ -82,8 +82,7 @@ def test_normalize_authors(authors, expected):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_parse_bibtex_file_basic():
+def test_parse_bibtex_file_basic(tmp_path):
     """Test basic BibTeX file parsing."""
     bibtex_text = """@article{test2023,
   title = {Test Article Title},
@@ -91,19 +90,9 @@ async def test_parse_bibtex_file_basic():
   year = {2023},
   doi = {10.1234/test}
 }"""
-    dto_results = parse_bibtex_file(
-        __import__("tempfile").NamedTemporaryFile(mode="w", suffix=".bib", delete=False).name
-    )
-
-    # We'll test with a temp file approach instead
-    import os
-    import tempfile
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".bib", delete=False) as f:
-        f.write(bibtex_text)
-        f.flush()
-        results = parse_bibtex_file(f.name)
-        os.unlink(f.name)
+    path = tmp_path / "test.bib"
+    path.write_text(bibtex_text, encoding="utf-8")
+    results = parse_bibtex_file(path)
 
     assert len(results) == 1
     assert results[0].title == "Test Article Title"
@@ -118,7 +107,7 @@ async def test_parse_bibtex_file_basic():
 # ---------------------------------------------------------------------------
 
 
-def test_parse_ris_file_basic():
+def test_parse_ris_file_basic(tmp_path):
     """Test basic RIS file parsing."""
     ris_text = """TY  - JOUR
 AU  - Smith, John
@@ -130,14 +119,9 @@ DO  - 10.1234/test
 UR  - http://example.com
 ER  """
 
-    import os
-    import tempfile
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".ris", delete=False) as f:
-        f.write(ris_text)
-        f.flush()
-        results = _parse_ris_file(f.name)
-        os.unlink(f.name)
+    path = tmp_path / "test.ris"
+    path.write_text(ris_text, encoding="utf-8")
+    results = _parse_ris_file(path)
 
     assert len(results) == 1
     assert results[0].title == "Test Research Paper"
@@ -152,7 +136,7 @@ ER  """
 # ---------------------------------------------------------------------------
 
 
-def test_parse_csl_json_file_basic():
+def test_parse_csl_json_file_basic(tmp_path):
     """Test basic JSON CSL file parsing."""
     csl_json = json.dumps(
         {
@@ -165,14 +149,9 @@ def test_parse_csl_json_file_basic():
         }
     )
 
-    import os
-    import tempfile
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-        f.write(csl_json)
-        f.flush()
-        results = _parse_csl_json_file(f.name)
-        os.unlink(f.name)
+    path = tmp_path / "test.json"
+    path.write_text(csl_json, encoding="utf-8")
+    results = _parse_csl_json_file(path)
 
     assert len(results) == 1
     assert results[0].title == "CSL Test Paper"
@@ -188,11 +167,8 @@ def test_parse_csl_json_file_basic():
 
 
 @pytest.mark.asyncio
-async def test_connector_import_bibtex_file():
+async def test_connector_import_bibtex_file(tmp_path):
     """Test ZoteroRISConnector imports from a BibTeX file."""
-    import os
-    import tempfile
-
     bibtex_text = """@article{test2023,
   title = {Another Test Article},
   author = {Brown, Alice},
@@ -200,12 +176,10 @@ async def test_connector_import_bibtex_file():
   doi = {10.5678/example}
 }"""
 
+    path = tmp_path / "test.bib"
+    path.write_text(bibtex_text, encoding="utf-8")
     connector = ZoteroRISConnector()
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".bib", delete=False) as f:
-        f.write(bibtex_text)
-        f.flush()
-        results = await connector.import_literature(source="bibtex", filepath=f.name)
-        os.unlink(f.name)
+    results = await connector.import_literature(source="bibtex", filepath=path)
 
     assert len(results) == 1
     assert results[0].title == "Another Test Article"
@@ -215,11 +189,8 @@ async def test_connector_import_bibtex_file():
 
 
 @pytest.mark.asyncio
-async def test_connector_import_ris_file():
+async def test_connector_import_ris_file(tmp_path):
     """Test ZoteroRISConnector imports from a RIS file."""
-    import os
-    import tempfile
-
     ris_text = """TY  - JOUR
 AU  - Lee, Kevin
 TI  - RIS Format Test
@@ -228,12 +199,10 @@ DO  - 10.9876/test
 UR  - http://ris.example.com
 ER  """
 
+    path = tmp_path / "test.ris"
+    path.write_text(ris_text, encoding="utf-8")
     connector = ZoteroRISConnector()
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".ris", delete=False) as f:
-        f.write(ris_text)
-        f.flush()
-        results = await connector.import_literature(source="ris", filepath=f.name)
-        os.unlink(f.name)
+    results = await connector.import_literature(source="ris", filepath=path)
 
     assert len(results) == 1
     assert results[0].title == "RIS Format Test"
@@ -243,11 +212,8 @@ ER  """
 
 
 @pytest.mark.asyncio
-async def test_connector_import_csl_json_file():
+async def test_connector_import_csl_json_file(tmp_path):
     """Test ZoteroRISConnector imports from a JSON CSL file."""
-    import os
-    import tempfile
-
     csl_json = json.dumps(
         {
             "title": "CSL JSON Test",
@@ -257,12 +223,10 @@ async def test_connector_import_csl_json_file():
         }
     )
 
+    path = tmp_path / "test.json"
+    path.write_text(csl_json, encoding="utf-8")
     connector = ZoteroRISConnector()
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-        f.write(csl_json)
-        f.flush()
-        results = await connector.import_literature(source="csl-json", filepath=f.name)
-        os.unlink(f.name)
+    results = await connector.import_literature(source="csl-json", filepath=path)
 
     assert len(results) == 1
     assert results[0].title == "CSL JSON Test"
@@ -277,11 +241,8 @@ async def test_connector_import_csl_json_file():
 
 
 @pytest.mark.asyncio
-async def test_dto_type_validation():
+async def test_dto_type_validation(tmp_path):
     """Test that imported results are valid AcademicSearchResultDTO instances."""
-    import os
-    import tempfile
-
     bibtex_text = """@article{test2023,
   title = {DTO Validation Test},
   author = {Test, Author},
@@ -289,12 +250,10 @@ async def test_dto_type_validation():
   doi = {10.abcdef/test}
 }"""
 
+    path = tmp_path / "test.bib"
+    path.write_text(bibtex_text, encoding="utf-8")
     connector = ZoteroRISConnector()
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".bib", delete=False) as f:
-        f.write(bibtex_text)
-        f.flush()
-        results = await connector.import_literature(source="bibtex", filepath=f.name)
-        os.unlink(f.name)
+    results = await connector.import_literature(source="bibtex", filepath=path)
 
     assert len(results) == 1
     dto = results[0]

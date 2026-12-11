@@ -300,7 +300,7 @@ async def import_literature(
                     year_str = str(dto.year) if dto.year else ""
                     signature = f"{norm_title[:60]}:{year_str}:{first_author}"
                     for existing in project.validated_citations:
-                        existing_norm = _normalize_title(existing.title)
+                        existing_norm = _normalize_title(existing.title or "")
                         existing_first = (
                             re.sub(r"[^\w]", "", existing.authors[0].lower().split(",")[0])
                             if existing.authors
