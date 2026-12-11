@@ -493,9 +493,7 @@ class ProjectBundleService:
                     "no coincide con el manifiesto."
                 )
 
-            chunks = ProjectBundleService._parse_rows(
-                chunks_raw, _BundleChunkRow, CHUNKS_FILENAME
-            )
+            chunks = ProjectBundleService._parse_rows(chunks_raw, _BundleChunkRow, CHUNKS_FILENAME)
             index_statuses = ProjectBundleService._parse_rows(
                 index_statuses_raw, _BundleIndexStatusRow, INDEX_STATUS_FILENAME
             )
