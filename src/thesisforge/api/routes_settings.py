@@ -3,13 +3,16 @@
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from thesisforge.api.deps import get_keystore_repository
+from thesisforge.api.deps import get_keystore_repository, get_preferences_repository
+from thesisforge.config import AppSettings, get_settings
 from thesisforge.core.auth import get_current_owner
 from thesisforge.core.logging import get_logger, sanitize_log_message
 from thesisforge.llm.router import LLMRouter
+from thesisforge.models import LLMPreferencesDTO
 from thesisforge.repository.keystore_repository import SecureKeyStoreRepository
+from thesisforge.repository.preferences_repository import LLMPreferencesRepository
 
 logger = get_logger(__name__)
 
@@ -104,6 +107,52 @@ async def delete_api_key(
 
     logger.info("Deleted encrypted API key.", extra={"provider": normalized})
     return {"status": "ok", "provider": normalized, "message": "Key removed from vault."}
+
+
+class UpdateLLMPreferencesRequest(BaseModel):
+    """Payload for selecting the active BYOK provider and model."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    default_provider: str = Field(..., min_length=1, max_length=50)
+    default_model: str = Field(..., min_length=1, max_length=200)
+
+
+@router.get(
+    "/preferences",
+    response_model=LLMPreferencesDTO,
+    dependencies=[Depends(get_current_owner)],
+)
+async def get_llm_preferences(
+    preferences: LLMPreferencesRepository = Depends(get_preferences_repository),
+    settings: AppSettings = Depends(get_settings),
+) -> LLMPreferencesDTO:
+    """Return the active routing preference, falling back to static defaults."""
+    saved = await preferences.get()
+    if saved is not None:
+        return saved
+    return LLMPreferencesDTO(
+        default_provider=settings.default_provider,
+        default_model=settings.default_model,
+    )
+
+
+@router.put(
+    "/preferences",
+    response_model=LLMPreferencesDTO,
+    dependencies=[Depends(get_current_owner)],
+)
+async def update_llm_preferences(
+    payload: UpdateLLMPreferencesRequest,
+    preferences: LLMPreferencesRepository = Depends(get_preferences_repository),
+) -> LLMPreferencesDTO:
+    """Persist the provider and model chosen in the BYOK settings modal."""
+    selected = LLMPreferencesDTO(
+        default_provider=payload.default_provider.lower(),
+        default_model=payload.default_model,
+    )
+    await preferences.upsert(selected)
+    return selected
 
 
 class TestConnectionRequest(BaseModel):

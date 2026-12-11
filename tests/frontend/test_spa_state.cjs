@@ -71,6 +71,31 @@ test('a saved custom model survives sync and is replaced only on return to the c
   assert.equal(component.isCustomModel, false);
 });
 
+test('saveSettings sends the selected provider and model to the backend', async () => {
+  const settings = { default_provider: 'gemini', default_model: 'gemini-2.0-flash' };
+  const calls = [];
+  const app = {
+    settings,
+    api: async (path, options) => {
+      calls.push({ path, options });
+      return { configured_providers: [] };
+    },
+    toast() {},
+    showSettingsModal: true,
+  };
+  const component = load('settings.js', 'settingsComponent', {
+    Alpine: { store: () => app },
+    localStorage: { setItem() {} },
+  });
+
+  await component.saveSettings();
+
+  const preferences = calls.find((call) => call.path === '/api/settings/preferences');
+  assert.equal(preferences.options.method, 'PUT');
+  assert.deepEqual(JSON.parse(preferences.options.body), settings);
+  assert.equal(app.showSettingsModal, false);
+});
+
 test('clearing every instrument empties the instruments list', () => {
   const component = load('advisor.js', 'advisorComponent', {});
   component.formData.methodology.instruments = ['Encuesta: old'];

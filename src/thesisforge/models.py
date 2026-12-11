@@ -349,6 +349,15 @@ class ExportOptionsDTO(BaseModel):
     year: int | None = Field(default=None, ge=1900, le=2100)
 
 
+class LLMPreferencesDTO(BaseModel):
+    """Active BYOK provider and model selected for LLM routing."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
+
+    default_provider: str = Field(min_length=1, max_length=50)
+    default_model: str = Field(min_length=1, max_length=200)
+
+
 class ProjectCreateDTO(BaseModel):
     """DTO for creating a new research project."""
 

@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS keystore (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS llm_preferences (
+    owner_id TEXT PRIMARY KEY,
+    default_provider TEXT NOT NULL,
+    default_model TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS literature_cache (
     cache_key TEXT PRIMARY KEY,
     source TEXT NOT NULL,
