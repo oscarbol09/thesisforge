@@ -17,6 +17,18 @@ from thesisforge.exceptions import KeyVaultError, SSRFBlockedError
 logger = get_logger(__name__)
 
 
+def quarantine_input(text: str | None) -> str:
+    """Wrap untrusted user text in explicit <user_input> boundaries for LLM prompts.
+
+    Delimiting user-controlled content lets system instructions treat it strictly as
+    data rather than directives (Dual LLM Pattern), without regex sanitization that
+    would mangle legitimate academic prose.
+    """
+    if not text:
+        return ""
+    return f"<user_input>{text}</user_input>"
+
+
 # Standard academic literature API hosts permitted for outbound fetching (TF-SEC-008)
 DEFAULT_ALLOWED_ACADEMIC_HOSTS: frozenset[str] = frozenset(
     {

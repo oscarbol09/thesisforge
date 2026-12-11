@@ -7,12 +7,26 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from thesisforge.api.deps import get_jury_service
 from thesisforge.core.logging import get_logger
+from thesisforge.exceptions import (
+    DefenseSessionError,
+    DefenseTurnNotFoundError,
+    ThesisForgeError,
+)
 from thesisforge.jury.service import JuryService
 from thesisforge.models import DefenseSessionDTO
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/defense", tags=["Thesis Defense Simulation"])
+
+
+def _defense_error_code(exc: ThesisForgeError) -> str:
+    """Map domain exceptions to the stable error codes already exposed by the REST handlers."""
+    if isinstance(exc, DefenseTurnNotFoundError):
+        return "DEFENSE_TURN_NOT_FOUND"
+    if isinstance(exc, DefenseSessionError):
+        return "DEFENSE_SESSION_ERROR"
+    return "DOMAIN_ERROR"
 
 
 class StartDefenseRequest(BaseModel):
@@ -189,11 +203,26 @@ async def defense_websocket_endpoint(
                     )
                     continue
 
-                updated_session = await jury_service.submit_defense_answer(
-                    session_id=session_id,
-                    turn_index=turn_index,
-                    student_answer=student_answer,
-                )
+                try:
+                    updated_session = await jury_service.submit_defense_answer(
+                        session_id=session_id,
+                        turn_index=turn_index,
+                        student_answer=student_answer,
+                    )
+                except ThesisForgeError as exc:
+                    logger.warning(
+                        "Defense reply rejected by domain validation.",
+                        extra={"session_id": session_id, "error": exc.message},
+                    )
+                    await websocket.send_json(
+                        {
+                            "event": "error",
+                            "error_code": _defense_error_code(exc),
+                            "message": exc.message,
+                            "details": exc.details,
+                        }
+                    )
+                    continue
 
                 # Send feedback on evaluated turn
                 answered_turn = updated_session.turns[turn_index]

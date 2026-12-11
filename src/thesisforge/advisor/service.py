@@ -10,6 +10,7 @@ from thesisforge.advisor.consistency_matrix import (
 from thesisforge.advisor.state_machine import AdvisorStateMachine, AdvisorStep
 from thesisforge.advisor.validators import MethodologyValidator
 from thesisforge.core.logging import get_logger
+from thesisforge.core.security import quarantine_input as _quarantine_input
 from thesisforge.exceptions import MethodologyValidationError
 from thesisforge.llm.prompts import (
     ADVISOR_SYSTEM_PROMPT,
@@ -47,9 +48,7 @@ class AdvisorService:
     @staticmethod
     def quarantine_input(text: str | None) -> str:
         """Quarantine user input using strong system isolation boundaries (Dual LLM Pattern) instead of regex."""
-        if not text:
-            return ""
-        return f"<user_input>{text}</user_input>"
+        return _quarantine_input(text)
 
     async def get_interview_status(self, project_id: str) -> dict[str, Any]:
         """Fetch current interview progression for a given project."""

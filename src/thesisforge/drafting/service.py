@@ -5,6 +5,7 @@ from html import escape
 from typing import Any
 
 from thesisforge.core.logging import get_logger
+from thesisforge.core.security import quarantine_input
 from thesisforge.core.time import utc_now
 from thesisforge.drafting.detox import DraftQualityAuditResult, audit_scholarly_draft
 from thesisforge.drafting.memory import HierarchicalMemoryManager
@@ -270,7 +271,7 @@ class DraftService:
             layer_0_methodology=context_layers["layer_0_methodology"],
             layer_1_memory=context_layers["layer_1_memory"],
             current_draft=section.content or "(Sin contenido previo)",
-            user_feedback=user_feedback.strip(),
+            user_feedback=quarantine_input(user_feedback.strip()),
         )
 
         raw_revised = await self.llm.complete(
@@ -311,7 +312,7 @@ class DraftService:
             layer_0_methodology=context_layers["layer_0_methodology"],
             layer_1_memory=context_layers["layer_1_memory"],
             current_draft=section.content or "(Sin contenido previo)",
-            user_feedback=user_feedback.strip(),
+            user_feedback=quarantine_input(user_feedback.strip()),
         )
 
         yield {
@@ -364,6 +365,7 @@ class DraftService:
             section.status = status
         if user_feedback is not None:
             section.user_feedback = user_feedback
+        section.version += 1
         section.updated_at = utc_now()
 
         await self.repo.update_project(project)

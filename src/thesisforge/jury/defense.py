@@ -3,6 +3,7 @@
 import uuid
 
 from thesisforge.core.logging import get_logger
+from thesisforge.core.security import quarantine_input
 from thesisforge.core.time import utc_now
 from thesisforge.exceptions import DefenseSessionError, DefenseTurnNotFoundError
 from thesisforge.jury.evaluator import JUROR_DEFAULTS, normalize_juror_role
@@ -324,7 +325,7 @@ class ThesisDefenseSimulator:
                     question=turn.question,
                     focus_area=turn.focus_area,
                     academic_level=session.academic_level.value,
-                    student_answer=answer_clean,
+                    student_answer=quarantine_input(answer_clean),
                 )
                 parsed_json = await self.llm.complete_json(prompt=prompt, system_prompt="")
                 raw_score = float(parsed_json.get("turn_score", 75.0))
