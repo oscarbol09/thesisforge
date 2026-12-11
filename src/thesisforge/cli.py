@@ -28,6 +28,7 @@ from thesisforge.rag.clients.arxiv import ArxivClient
 from thesisforge.rag.clients.crossref import CrossRefClient
 from thesisforge.rag.clients.openalex import OpenAlexClient
 from thesisforge.rag.clients.semantic_scholar import SemanticScholarClient
+from thesisforge.rag.service import RAGService
 from thesisforge.repository.database import DatabaseManager
 from thesisforge.repository.project_repository import ProjectRepository
 
@@ -264,14 +265,24 @@ async def _run_import_bundle_cli(
     await db.initialize()
     try:
         repo = ProjectRepository(db, "local")
-        bundle_service = ProjectBundleService(project_repo=repo)
-        with console.status(
-            "[bold cyan]Validando y restaurando proyecto desde archivo...[/bold cyan]",
-            spinner="dots",
-        ):
-            project = await bundle_service.import_bundle_file(
-                file_path, new_project_id=new_project_id
-            )
+        rag_service = RAGService(
+            db_manager=db,
+            project_repo=repo,
+            persist_dir=settings.rag.chroma_dir,
+            is_memory=settings.environment == "test",
+            embedding_provider=settings.rag.embedding_provider,
+        )
+        try:
+            bundle_service = ProjectBundleService(project_repo=repo, vector_index=rag_service)
+            with console.status(
+                "[bold cyan]Validando y restaurando proyecto desde archivo...[/bold cyan]",
+                spinner="dots",
+            ):
+                project = await bundle_service.import_bundle_file(
+                    file_path, new_project_id=new_project_id
+                )
+        finally:
+            await rag_service.close()
 
         console.print(
             Panel(

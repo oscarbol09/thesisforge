@@ -129,6 +129,34 @@ async def test_project_optimistic_concurrency_conflict(
 
 
 @pytest.mark.asyncio
+async def test_overwrite_project_ignores_version_but_respects_owner(
+    in_memory_db: DatabaseManager, sample_project: ProjectStateDTO
+):
+    """Restores replace stale state and bump the version without crossing tenants."""
+    repo = ProjectRepository(in_memory_db, "local")
+    await repo.create_project(sample_project)
+
+    stale = await repo.get_project(sample_project.id)
+    current = stale.model_copy(deep=True)
+    for title in ("Versión Dos", "Versión Tres", "Versión Cuatro"):
+        current.title = title
+        current = await repo.update_project(current)
+    assert current.version == 4
+
+    stale.title = "Estado Restaurado"
+    overwritten = await repo.overwrite_project(stale)
+    assert overwritten.version == 5
+
+    stored = await repo.get_project(sample_project.id)
+    assert stored.title == "Estado Restaurado"
+    assert stored.version == 5
+
+    other_owner = ProjectRepository(in_memory_db, "another-owner")
+    with pytest.raises(ProjectNotFoundError):
+        await other_owner.overwrite_project(stale)
+
+
+@pytest.mark.asyncio
 async def test_keystore_repository(in_memory_db: DatabaseManager, vault: LocalKeyVault):
     """Test storing, reading, listing, and deleting encrypted API keys."""
     repo = SecureKeyStoreRepository(in_memory_db, vault)

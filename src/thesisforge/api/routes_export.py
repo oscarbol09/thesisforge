@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 
-from thesisforge.api.deps import get_export_service, get_project_bundle_service
+from thesisforge.api.deps import (
+    get_export_service,
+    get_project_bundle_import_service,
+    get_project_bundle_service,
+)
 from thesisforge.exceptions import ExportError
 from thesisforge.models import CitationDTO, ExportOptionsDTO, ProjectStateDTO
 
@@ -83,9 +87,15 @@ async def export_project_bundle(
 @router.post("/bundle/import", response_model=ProjectStateDTO)
 async def import_project_bundle(
     file: UploadFile = File(...),
-    bundle_service: ProjectBundleService = Depends(get_project_bundle_service),
+    overwrite: bool = False,
+    bundle_service: ProjectBundleService = Depends(get_project_bundle_import_service),
 ) -> ProjectStateDTO:
-    """Validate and restore a project from an uploaded .thesisforge archive."""
+    """Validate and restore a project from an uploaded .thesisforge archive.
+
+    Set ``overwrite=true`` to replace an existing project with the same ID even when
+    the bundle's optimistic-lock version is older. Ownership checks still apply: a
+    caller can only overwrite projects owned by the authenticated owner.
+    """
     chunk_size = 1024 * 1024  # 1 MB chunk
     buffer = bytearray()
     while chunk := await file.read(chunk_size):
@@ -96,4 +106,4 @@ async def import_project_bundle(
             )
     if not buffer:
         raise ExportError("El archivo del paquete .thesisforge subido está vacío.")
-    return await bundle_service.import_bundle_bytes(bytes(buffer))
+    return await bundle_service.import_bundle_bytes(bytes(buffer), overwrite=overwrite)

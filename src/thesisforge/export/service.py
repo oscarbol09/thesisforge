@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,7 +49,8 @@ class ExportService:
                 f"Proyecto con ID '{project_id}' no encontrado para exportación."
             )
 
-        return self.compile_project_state_docx(project, options)
+        # python-docx performs CPU-heavy XML generation; keep the event loop responsive.
+        return await asyncio.to_thread(self.compile_project_state_docx, project, options)
 
     def compile_project_state_docx(
         self,
@@ -73,8 +75,7 @@ class ExportService:
         """Compile and save thesis document to a local filesystem destination."""
         target_path = Path(output_path)
         docx_bytes = await self.compile_project_docx(project_id, options)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_bytes(docx_bytes)
+        await asyncio.to_thread(self._write_bytes, target_path, docx_bytes)
         return target_path
 
     async def compile_project_bibtex(self, project_id: str) -> str:
@@ -102,6 +103,15 @@ class ExportService:
         """Compile and save BibTeX bibliography to a local destination file."""
         target_path = Path(output_path)
         bib_text = await self.compile_project_bibtex(project_id)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_text(bib_text, encoding="utf-8")
+        await asyncio.to_thread(self._write_text, target_path, bib_text)
         return target_path
+
+    @staticmethod
+    def _write_bytes(target: Path, content: bytes) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    @staticmethod
+    def _write_text(target: Path, content: str) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")

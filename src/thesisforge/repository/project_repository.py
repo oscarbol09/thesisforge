@@ -165,6 +165,56 @@ class ProjectRepository:
         )
         return project
 
+    async def overwrite_project(self, project: ProjectStateDTO) -> ProjectStateDTO:
+        """Replace a project state ignoring the optimistic-lock version.
+
+        Intended for explicit backup restores, where the bundled version is expected to
+        be older than the live one. The write is still scoped by owner and increments
+        the stored version atomically so readers can detect the replacement.
+        """
+        project.updated_at = utc_now()
+        project.owner_id = self.owner_id
+        updated_str = format_iso_utc(project.updated_at)
+        state_json = project.model_dump_json()
+
+        query = """
+            UPDATE projects
+            SET title = ?, academic_level = ?, phase = ?, state_json = ?, owner_id = ?,
+                version = version + 1, updated_at = ?
+            WHERE id = ? AND owner_id = ?
+        """
+        params: tuple[Any, ...] = (
+            project.title or "Proyecto sin título",
+            project.academic_level.value,
+            project.phase.value,
+            state_json,
+            self.owner_id,
+            updated_str,
+            project.id,
+            self.owner_id,
+        )
+
+        async with self.db.get_connection() as conn:
+            cursor = await conn.execute(query, params)
+            await conn.commit()
+            if cursor.rowcount == 0:
+                raise ProjectNotFoundError(
+                    f"No se pudo restaurar. Proyecto '{project.id}' no existe o no tiene permisos."
+                )
+            version_cursor = await conn.execute(
+                "SELECT version FROM projects WHERE id = ? AND owner_id = ?",
+                (project.id, self.owner_id),
+            )
+            version_row = await version_cursor.fetchone()
+            if version_row is not None:
+                project.version = int(version_row["version"])
+
+        logger.info(
+            "Project overwritten by explicit restore.",
+            extra={"project_id": project.id, "new_version": project.version},
+        )
+        return project
+
     async def delete_project(self, project_id: str) -> bool:
         """Delete a project by ID with owner scoping. ChromaDB collection cleanup is handled by caller."""
         query = "DELETE FROM projects WHERE id = ? AND owner_id = ?"

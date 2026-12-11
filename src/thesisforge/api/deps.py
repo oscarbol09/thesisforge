@@ -172,5 +172,13 @@ def get_jury_service(
 def get_project_bundle_service(
     project_repo: ProjectRepository = Depends(get_project_repository),
 ) -> ProjectBundleService:
-    """Project bundle service dependency for .thesisforge archives."""
+    """Project bundle service dependency for .thesisforge archive exports."""
     return ProjectBundleService(project_repo=project_repo)
+
+
+async def get_project_bundle_import_service(
+    project_repo: ProjectRepository = Depends(get_project_repository),
+    rag_service: RAGService = Depends(get_rag_service),
+) -> ProjectBundleService:
+    """Bundle service wired with the RAG rebuilder used after archive restores."""
+    return ProjectBundleService(project_repo=project_repo, vector_index=rag_service)

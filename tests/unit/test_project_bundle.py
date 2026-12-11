@@ -1,14 +1,19 @@
 """Unit tests for project bundle export and import (.thesisforge format)."""
 
+import asyncio
 import io
 import json
 import struct
 import tracemalloc
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from thesisforge.core.time import format_iso_utc, utc_now
 from thesisforge.exceptions import ExportError, ProjectNotFoundError
 from thesisforge.export.bundle import ProjectBundleService
 from thesisforge.models import (
@@ -20,6 +25,7 @@ from thesisforge.models import (
     SectionDraftDTO,
     SectionStatus,
 )
+from thesisforge.rag.service import RAGService
 from thesisforge.repository.database import DatabaseManager
 from thesisforge.repository.project_repository import ProjectRepository
 
@@ -392,3 +398,242 @@ async def test_import_forged_zip_headers_do_not_balloon_memory(
         tracemalloc.stop()
 
     assert peak < 15 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+async def test_import_overwrite_restores_older_bundle_over_newer_project(
+    project_repo: ProjectRepository,
+    bundle_service: ProjectBundleService,
+) -> None:
+    """A stale bundle only replaces a newer project when overwrite=True is explicit."""
+    project = ProjectStateDTO(
+        id="proj-overwrite-01",
+        title="Versión Original",
+        academic_level=AcademicLevel.MAESTRIA,
+    )
+    await project_repo.create_project(project)
+    bundle_bytes = await bundle_service.export_bundle_bytes(project.id)
+
+    current = await project_repo.get_project(project.id)
+    for title in ("Versión Dos", "Versión Tres", "Versión Cuatro"):
+        current.title = title
+        current = await project_repo.update_project(current)
+    assert current.version == 4
+
+    # Default mode stays conservative and refuses to clobber newer work.
+    with pytest.raises(ExportError):
+        await bundle_service.import_bundle_bytes(bundle_bytes)
+
+    restored = await bundle_service.import_bundle_bytes(bundle_bytes, overwrite=True)
+    assert restored.title == "Versión Original"
+    assert restored.version == 5
+
+    stored = await project_repo.get_project(project.id)
+    assert stored.title == "Versión Original"
+    assert stored.version == 5
+
+
+@pytest.mark.asyncio
+async def test_import_tampered_document_state_rejected(
+    project_repo: ProjectRepository,
+    bundle_service: ProjectBundleService,
+) -> None:
+    """The manifest checksum protects document_chunks.json against silent tampering."""
+    project = ProjectStateDTO(
+        id="proj-rag-tamper",
+        title="Proyecto con Estado RAG",
+        academic_level=AcademicLevel.PREGRADO,
+    )
+    await project_repo.create_project(project)
+    bundle_bytes = await bundle_service.export_bundle_bytes(project.id)
+
+    in_mem_in = io.BytesIO(bundle_bytes)
+    in_mem_out = io.BytesIO()
+    with zipfile.ZipFile(in_mem_in, "r") as zin, zipfile.ZipFile(in_mem_out, "w") as zout:
+        for item in zin.infolist():
+            content = zin.read(item.filename)
+            if item.filename == "document_chunks.json":
+                content = b'[{"id": "forged-chunk"}]'
+            zout.writestr(item, content)
+
+    with pytest.raises(ExportError, match="document_chunks.json"):
+        await bundle_service.import_bundle_bytes(in_mem_out.getvalue())
+
+
+@pytest.mark.asyncio
+async def test_import_legacy_bundle_without_document_state(
+    project_repo: ProjectRepository,
+    bundle_service: ProjectBundleService,
+) -> None:
+    """Bundles created before RAG state was packaged must remain importable."""
+    project = ProjectStateDTO(
+        id="proj-legacy-source",
+        title="Proyecto Legado",
+        academic_level=AcademicLevel.DOCTORADO,
+    )
+    await project_repo.create_project(project)
+    bundle_bytes = await bundle_service.export_bundle_bytes(project.id)
+
+    in_mem_in = io.BytesIO(bundle_bytes)
+    in_mem_out = io.BytesIO()
+    with zipfile.ZipFile(in_mem_in, "r") as zin, zipfile.ZipFile(in_mem_out, "w") as zout:
+        for item in zin.infolist():
+            if item.filename in {"document_chunks.json", "document_index_status.json"}:
+                continue
+            content = zin.read(item.filename)
+            if item.filename == "manifest.json":
+                manifest_data = json.loads(content.decode("utf-8"))
+                for key in (
+                    "chunk_count",
+                    "index_status_count",
+                    "chunks_sha256",
+                    "index_status_sha256",
+                ):
+                    manifest_data.pop(key, None)
+                content = json.dumps(manifest_data).encode("utf-8")
+            zout.writestr(item, content)
+
+    imported = await bundle_service.import_bundle_bytes(
+        in_mem_out.getvalue(), new_project_id="proj-legacy-restored"
+    )
+    assert imported.id == "proj-legacy-restored"
+    assert imported.title == "Proyecto Legado"
+
+
+@pytest.mark.asyncio
+async def test_export_import_preserves_rag_state_and_rebuilds_vectors(
+    db_manager: DatabaseManager,
+    project_repo: ProjectRepository,
+    bundle_service: ProjectBundleService,
+) -> None:
+    """Exported chunks/index status survive import and are reindexed into ChromaDB."""
+    project = ProjectStateDTO(
+        id="proj-rag-bundle",
+        title="Tesis con Estado Vectorial",
+        academic_level=AcademicLevel.MAESTRIA,
+    )
+    await project_repo.create_project(project)
+
+    timestamp = format_iso_utc(utc_now())
+    chunk_text = "La recuperación semántica mejora la precisión de las citas académicas."
+    metadata = json.dumps(
+        {
+            "title": "Recuperación Semántica en Bibliotecas Digitales",
+            "doi": "10.1234/rag.bundle.2024",
+            "authors": ["Lovelace, Ada"],
+            "year": 2024,
+            "category": "general",
+            "char_start": 0,
+            "char_end": len(chunk_text),
+        },
+        ensure_ascii=False,
+    )
+    async with db_manager.get_connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO document_chunks
+                (id, project_id, document_id, chunk_index, page_number,
+                 section_name, text, metadata_json, created_at)
+            VALUES (?, ?, ?, 0, 1, 'body', ?, ?, ?)
+            """,
+            (
+                "proj-rag-bundle_doc-rag-01_p1_c0_deadbeef",
+                project.id,
+                "doc-rag-01",
+                chunk_text,
+                metadata,
+                timestamp,
+            ),
+        )
+        await conn.execute(
+            """
+            INSERT INTO document_index_status
+                (document_id, project_id, status, chunk_count, title, doi,
+                 category, error_msg, created_at, updated_at)
+            VALUES (?, ?, 'indexed', 1, ?, ?, 'general', NULL, ?, ?)
+            """,
+            (
+                "doc-rag-01",
+                project.id,
+                "Recuperación Semántica en Bibliotecas Digitales",
+                "10.1234/rag.bundle.2024",
+                timestamp,
+                timestamp,
+            ),
+        )
+        await conn.commit()
+
+    bundle_bytes = await bundle_service.export_bundle_bytes(project.id)
+    with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as zf:
+        assert "document_chunks.json" in zf.namelist()
+        assert "document_index_status.json" in zf.namelist()
+
+    rag = RAGService(db_manager=db_manager, project_repo=project_repo, is_memory=True)
+    try:
+        restore_service = ProjectBundleService(project_repo, vector_index=rag)
+        with patch.object(
+            rag,
+            "rebuild_chroma_from_sqlite",
+            new=AsyncMock(wraps=rag.rebuild_chroma_from_sqlite),
+        ) as rebuild_mock:
+            restored = await restore_service.import_bundle_bytes(
+                bundle_bytes, new_project_id="proj-rag-restored"
+            )
+        rebuild_mock.assert_awaited_once_with("proj-rag-restored", purge_existing=True)
+
+        async with db_manager.get_connection() as conn:
+            chunk_cursor = await conn.execute(
+                "SELECT count(*) AS cnt FROM document_chunks WHERE project_id = ?",
+                (restored.id,),
+            )
+            chunk_row = await chunk_cursor.fetchone()
+            status_cursor = await conn.execute(
+                """
+                SELECT status, title, doi, chunk_count, category
+                FROM document_index_status
+                WHERE project_id = ?
+                """,
+                (restored.id,),
+            )
+            status_row = await status_cursor.fetchone()
+
+        assert chunk_row["cnt"] == 1
+        assert status_row["status"] == "indexed"
+        assert status_row["title"] == "Recuperación Semántica en Bibliotecas Digitales"
+        assert status_row["doi"] == "10.1234/rag.bundle.2024"
+        assert status_row["chunk_count"] == 1
+        assert status_row["category"] == "general"
+
+        results = await rag.query_relevant_chunks(
+            restored.id, "recuperación semántica de documentos", top_k=3
+        )
+        assert [chunk.text for chunk in results] == [chunk_text]
+    finally:
+        await rag.close()
+
+
+@pytest.mark.asyncio
+async def test_export_bundle_offloads_zip_building(
+    project_repo: ProjectRepository,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bundle serialization must run through asyncio.to_thread, not the event loop."""
+    project = ProjectStateDTO(
+        id="proj-offload-bundle",
+        title="Proyecto Offload",
+        academic_level=AcademicLevel.PREGRADO,
+    )
+    await project_repo.create_project(project)
+
+    captured: list[Callable[..., Any]] = []
+    real_to_thread = asyncio.to_thread
+
+    async def spy(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        captured.append(func)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr("thesisforge.export.bundle.asyncio.to_thread", spy)
+    bundle_bytes = await ProjectBundleService(project_repo).export_bundle_bytes(project.id)
+
+    assert any(getattr(func, "__name__", "") == "_build_bundle_bytes" for func in captured)
+    assert len(bundle_bytes) > 0
