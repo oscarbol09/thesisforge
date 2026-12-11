@@ -63,6 +63,10 @@ jobs:
       #   non-exploitable because ThesisForge only consumes LiteLLM as an embedded library (completion/acompletion), not as a proxy daemon.
       # - CVE-2026-114603: opentelemetry-api tracing context injection (transitive via chromadb);
       #   non-exploitable because ThesisForge uses embedded ChromaDB without distributed tracing endpoints.
+      # - PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406: orjson advisories
+      #   (transitive via chromadb). 3.13.0 is the latest release and no fixed version is
+      #   available yet. ThesisForge only uses orjson through embedded ChromaDB's internal
+      #   serialization; it is not exposed as a parser for untrusted HTTP input.
 
       - name: pip-audit (CVE scan)
         run: |
@@ -96,7 +100,11 @@ jobs:
             --ignore-vuln CVE-2026-112939 \
             --ignore-vuln CVE-2026-112940 \
             --ignore-vuln CVE-2026-114612 \
-            --ignore-vuln CVE-2026-114603
+            --ignore-vuln CVE-2026-114603 \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406
           rm requirements-audit.txt
 
       # Gitleaks scans the full commit history for accidentally committed secrets.
