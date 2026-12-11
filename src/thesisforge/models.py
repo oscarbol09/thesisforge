@@ -317,6 +317,7 @@ class ExportFormat(StrEnum):
     PDF = "pdf"
     MARKDOWN = "markdown"
     BIBTEX = "bibtex"
+    LATEX = "latex"
 
 
 class ExportOptionsDTO(BaseModel):
