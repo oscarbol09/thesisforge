@@ -20,6 +20,7 @@ from thesisforge.config import AppSettings, get_settings
 from thesisforge.core.logging import get_logger
 from thesisforge.exceptions import LLMProviderError
 from thesisforge.repository.keystore_repository import SecureKeyStoreRepository
+from thesisforge.repository.preferences_repository import LLMPreferencesRepository
 
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 os.environ["LITELLM_TELEMETRY"] = "False"
@@ -62,9 +63,31 @@ class LLMRouter:
         self,
         settings: AppSettings | None = None,
         keystore_repo: SecureKeyStoreRepository | None = None,
+        preferences_repo: LLMPreferencesRepository | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.keystore_repo = keystore_repo
+        self.preferences_repo = preferences_repo
+
+    async def _resolve_target(self, provider: str | None, model: str | None) -> tuple[str, str]:
+        """Resolve explicit arguments, persisted preferences, then static defaults."""
+        requested_provider = provider.strip().lower() if provider and provider.strip() else None
+        requested_model = model.strip() if model and model.strip() else None
+        if requested_provider is not None and requested_model is not None:
+            return requested_provider, requested_model
+
+        saved = await self.preferences_repo.get() if self.preferences_repo is not None else None
+        selected_provider = (
+            requested_provider
+            or (saved.default_provider if saved else None)
+            or self.settings.default_provider
+        )
+        selected_model = (
+            requested_model
+            or (saved.default_model if saved else None)
+            or self.settings.default_model
+        )
+        return selected_provider.strip().lower(), selected_model.strip()
 
     async def resolve_api_key(self, provider: str) -> str | None:
         """Resolve API key from keystore database, falling back to environment settings."""
@@ -166,8 +189,7 @@ class LLMRouter:
         **kwargs: Any,
     ) -> str:
         """Execute a text completion, optionally with a request-scoped API key."""
-        target_provider = provider or self.settings.default_provider
-        raw_model = model or self.settings.default_model
+        target_provider, raw_model = await self._resolve_target(provider, model)
         resolved_model = self._normalize_model_name(raw_model, target_provider)
         api_base: str | None = kwargs.pop("api_base", None)
         if api_base is None:
@@ -300,8 +322,7 @@ class LLMRouter:
         Once streaming has started, a mid-stream failure raises LLMProviderError
         immediately — retrying after partial output would produce duplicate content.
         """
-        target_provider = provider or self.settings.default_provider
-        raw_model = model or self.settings.default_model
+        target_provider, raw_model = await self._resolve_target(provider, model)
         resolved_model = self._normalize_model_name(raw_model, target_provider)
         api_key = await self.resolve_api_key(target_provider)
         api_base: str | None = kwargs.pop("api_base", None)

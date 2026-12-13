@@ -7,6 +7,7 @@ import pytest
 from thesisforge.config import AppSettings
 from thesisforge.exceptions import LLMProviderError
 from thesisforge.llm.router import LLMRouter
+from thesisforge.models import LLMPreferencesDTO
 from thesisforge.repository.database import DatabaseManager
 from thesisforge.repository.keystore_repository import SecureKeyStoreRepository
 
@@ -92,6 +93,30 @@ async def test_resolve_nvidia_nim_api_key_from_keystore(
     router = LLMRouter(settings=settings, keystore_repo=keystore)
 
     assert await router.resolve_api_key("nvidia_nim") == "mock-nvidia-vault-key"
+
+
+@pytest.mark.asyncio
+async def test_explicit_provider_and_model_override_saved_preferences():
+    """Connection tests pass their target explicitly and must not consult saved preferences."""
+    preferences = MagicMock()
+    preferences.get = AsyncMock(
+        return_value=LLMPreferencesDTO(default_provider="ollama", default_model="llama3.1:8b")
+    )
+    router = LLMRouter(preferences_repo=preferences)
+    mock_resp = MagicMock()
+    mock_resp.choices = [MagicMock(message=MagicMock(content="OK"))]
+
+    with patch("litellm.acompletion", new_callable=AsyncMock) as mock_acompletion:
+        mock_acompletion.return_value = mock_resp
+        await router.complete(
+            "Hola",
+            provider="gemini",
+            model="gemini-2.0-flash",
+            api_key="mock-gemini-key",
+        )
+
+    assert mock_acompletion.call_args.kwargs["model"] == "gemini/gemini-2.0-flash"
+    preferences.get.assert_not_awaited()
 
 
 @pytest.mark.asyncio

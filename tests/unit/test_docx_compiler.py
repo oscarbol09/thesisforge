@@ -11,6 +11,7 @@ from thesisforge.export.docx_compiler import APA7DocxCompiler
 from thesisforge.models import (
     AcademicLevel,
     CitationDTO,
+    CitationStyle,
     ExportOptionsDTO,
     ProjectPhase,
     ProjectStateDTO,
@@ -492,3 +493,113 @@ def test_docx_compiler_sorts_and_formats_fallback_references_by_surname():
     assert references[0].text.startswith("Vaswani, Z. (2017). Attention Is All You Need.")
     assert references[1].text.startswith("Zúñiga, A. (2024). A Study of Z.")
     assert any(run.text == "Journal V" and run.italic for run in references[0].runs)
+
+
+def _numeric_citation_project(citations: list[CitationDTO]) -> ProjectStateDTO:
+    return ProjectStateDTO(
+        id="proj-numeric-styles",
+        title="Estilos Numéricos",
+        academic_level=AcademicLevel.PREGRADO,
+        phase=ProjectPhase.DRAFTING,
+        sections=[
+            SectionDraftDTO(
+                section_id="sec-numeric",
+                chapter_number=1,
+                order_index=1,
+                title="Marco Teórico",
+                content="Según (Turing, 1950) y luego (Shannon, 1948).",
+                status=SectionStatus.APPROVED,
+            )
+        ],
+        validated_citations=citations,
+    )
+
+
+def test_docx_compiler_ieee_renders_indices_and_bibliography() -> None:
+    """IEEE output replaces author-year citations with [n] and orders references by use."""
+    turing = CitationDTO(
+        id="cit-turing",
+        title="Computing Machinery",
+        authors=["Alan Turing"],
+        year=1950,
+        journal="Mind",
+    )
+    shannon = CitationDTO(
+        id="cit-shannon",
+        title="Mathematical Theory of Communication",
+        authors=["Claude Shannon"],
+        year=1948,
+        journal="Bell System Technical Journal",
+    )
+    options = ExportOptionsDTO(citation_style=CitationStyle.IEEE, include_references=True)
+
+    doc = APA7DocxCompiler().compile(_numeric_citation_project([shannon, turing]), options)
+    texts = [p.text for p in doc.paragraphs]
+
+    assert any("Según [1] y luego [2]." in text for text in texts)
+    assert not any("(Turing, 1950)" in text for text in texts)
+    references = [p.text for p in doc.paragraphs if p.text.startswith("[")]
+    assert len(references) == 2
+    assert references[0].startswith('[1] A. Turing, "Computing Machinery,"')
+    assert references[1].startswith('[2] C. Shannon, "Mathematical Theory')
+    assert "Referencias" in texts
+
+
+def test_docx_compiler_vancouver_renders_indices_and_bibliography() -> None:
+    """Vancouver output replaces author-year citations with (n) and numbers references."""
+    turing = CitationDTO(
+        id="cit-turing",
+        title="Computing Machinery",
+        authors=["Alan Turing"],
+        year=1950,
+        journal="Mind",
+    )
+    shannon = CitationDTO(
+        id="cit-shannon",
+        title="Mathematical Theory of Communication",
+        authors=["Claude Shannon"],
+        year=1948,
+        journal="Bell System Technical Journal",
+    )
+    options = ExportOptionsDTO(citation_style=CitationStyle.VANCOUVER, include_references=True)
+
+    doc = APA7DocxCompiler().compile(_numeric_citation_project([shannon, turing]), options)
+    texts = [p.text for p in doc.paragraphs]
+
+    assert any("Según (1) y luego (2)." in text for text in texts)
+    assert not any("(Turing, 1950)" in text for text in texts)
+    references = [
+        p.text for p in doc.paragraphs if p.text.startswith("1.") or p.text.startswith("2.")
+    ]
+    assert len(references) == 2
+    assert references[0].startswith("1. Turing A. Computing Machinery.")
+    assert references[1].startswith("2. Shannon C. Mathematical Theory")
+
+
+def test_docx_compiler_default_apa7_keeps_parenthetical_and_alphabetical_order() -> None:
+    """The default style keeps APA 7 author-year citations and alphabetical references."""
+    turing = CitationDTO(
+        id="cit-turing",
+        title="Computing Machinery",
+        authors=["Alan Turing"],
+        year=1950,
+        journal="Mind",
+    )
+    shannon = CitationDTO(
+        id="cit-shannon",
+        title="Mathematical Theory of Communication",
+        authors=["Claude Shannon"],
+        year=1948,
+        journal="Bell System Technical Journal",
+    )
+
+    doc = APA7DocxCompiler().compile(
+        _numeric_citation_project([turing, shannon]),
+        ExportOptionsDTO(include_references=True),
+    )
+    texts = [p.text for p in doc.paragraphs]
+
+    assert any("Según (Turing, 1950) y luego (Shannon, 1948)." in text for text in texts)
+    assert next(i for i, t in enumerate(texts) if "Shannon, C." in t) < next(
+        i for i, t in enumerate(texts) if "Turing, A." in t
+    )

@@ -156,6 +156,17 @@ V6_DOCUMENT_CATEGORY = """
 CREATE TABLE IF NOT EXISTS _migration_v6_guard (id INTEGER PRIMARY KEY);
 """
 
+V7_LLM_PREFERENCES = """
+-- Migration v7: Persist the BYOK provider/model selection made in the web vault.
+-- One row per owner keeps routing preferences isolated as auth moves beyond local mode.
+CREATE TABLE IF NOT EXISTS llm_preferences (
+    owner_id TEXT PRIMARY KEY,
+    default_provider TEXT NOT NULL,
+    default_model TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
 
 async def _v3_add_version_column(db: aiosqlite.Connection) -> None:
     """Safely add the version column to projects if it does not already exist."""
@@ -217,6 +228,11 @@ ALL_MIGRATIONS: list[Migration] = [
         name="v6_document_category",
         up_sql=V6_DOCUMENT_CATEGORY,
         up_callable=_v6_add_category_column,
+    ),
+    Migration(
+        version=7,
+        name="v7_llm_preferences",
+        up_sql=V7_LLM_PREFERENCES,
     ),
 ]
 

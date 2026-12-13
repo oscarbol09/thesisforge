@@ -320,12 +320,21 @@ class ExportFormat(StrEnum):
     LATEX = "latex"
 
 
+class CitationStyle(StrEnum):
+    """Supported citation and bibliography styles."""
+
+    APA7 = "apa7"
+    IEEE = "ieee"
+    VANCOUVER = "vancouver"
+
+
 class ExportOptionsDTO(BaseModel):
     """Configuration options for thesis compilation and document export."""
 
     model_config = ConfigDict(extra="ignore")
 
     format: ExportFormat = ExportFormat.DOCX
+    citation_style: CitationStyle = CitationStyle.APA7
     include_cover_page: bool = True
     include_table_of_contents: bool = True
     include_references: bool = True
@@ -339,6 +348,15 @@ class ExportOptionsDTO(BaseModel):
     advisor_name: str = Field(default="", max_length=200)
     city_and_country: str = Field(default="", max_length=200)
     year: int | None = Field(default=None, ge=1900, le=2100)
+
+
+class LLMPreferencesDTO(BaseModel):
+    """Active BYOK provider and model selected for LLM routing."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
+
+    default_provider: str = Field(min_length=1, max_length=50)
+    default_model: str = Field(min_length=1, max_length=200)
 
 
 class ProjectCreateDTO(BaseModel):

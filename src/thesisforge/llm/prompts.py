@@ -79,6 +79,104 @@ Directrices inquebrantables de la Doctrina Epistémica y Metodológica:
 10. Idioma: Español académico formal, denso, analítico y de máxima exigencia científica.
 """
 
+# Socratic guidance for the advisory steps that previously fell through to the default
+# branch. Entries mirror the doctrine already stated in ADVISOR_SYSTEM_PROMPT and in
+# MethodologyValidator; mixed methods simply combine the quantitative and qualitative views.
+ADVISOR_STEP_GUIDELINES: dict[str, dict[str, tuple[str, ...]]] = {
+    "paradigm_and_approach": {
+        "common": (
+            "Declare el paradigma epistemológico y verifique su alineación con el enfoque y el diseño previstos.",
+        ),
+        "cuantitativo": (
+            "El paradigma positivista o postpositivista exige hipótesis contrastables, medición y réplica.",
+        ),
+        "cualitativo": (
+            "El paradigma interpretativo o sociocrítico privilegia la comprensión del sentido y la reflexividad del investigador.",
+        ),
+    },
+    "operationalization": {
+        "common": (
+            "Cada constructo debe traducirse en dimensiones, indicadores observables y una escala de medición explícita.",
+        ),
+        "cuantitativo": (
+            "La medición declara instrumento, validez de contenido y confiabilidad, y verifica supuestos antes del análisis inferencial.",
+        ),
+        "cualitativo": (
+            "Los conceptos se tratan como categorías emergentes con criterios de codificación, no como variables numéricas.",
+        ),
+    },
+    "categories": {
+        "common": (
+            "Toda categoría requiere definición conceptual, subcategorías y criterios de codificación auditables.",
+        ),
+        "cuantitativo": (
+            "En diseños cuantitativos el equivalente son las variables y sus indicadores medibles.",
+        ),
+        "cualitativo": (
+            "La codificación abierta, axial y selectiva o la reducción fenomenológica exigen libro de códigos y densificación con casos discrepantes.",
+        ),
+    },
+    "ethics_and_sampling": {
+        "common": (
+            "La muestra se justifica por su técnica de selección y protege a los participantes mediante consentimiento informado, confidencialidad y aprobación institucional cuando aplique.",
+        ),
+        "cuantitativo": (
+            "El tamaño muestral se calcula a priori con G*Power 3.1 (Effect size f², α err prob, Power 1-β).",
+        ),
+        "cualitativo": (
+            "La selección intencional se sostiene con criterios de inclusión, saturación del corpus y caracterización anonimizada de participantes.",
+        ),
+    },
+}
+
+SOCRATIC_STEP_QUESTIONS: dict[str, dict[str, tuple[str, ...]]] = {
+    "paradigm_and_approach": {
+        "common": (
+            "¿Por qué este paradigma y no otro responde mejor a su pregunta de investigación?",
+        ),
+        "cuantitativo": (
+            "¿Qué supuestos de medición y objetividad hacen compatibles el paradigma elegido con hipótesis contrastables?",
+            "¿Cómo se traducen esos supuestos en criterios de falsabilidad y réplica del estudio?",
+        ),
+        "cualitativo": (
+            "¿Qué postura adopta frente al fenómeno y cómo declara la epoché o el bracketing en el diseño?",
+            "¿De qué manera el paradigma elegido orienta la codificación y la triangulación de la evidencia?",
+        ),
+    },
+    "operationalization": {
+        "common": ("¿Qué dimensión y qué indicador observable representan cada constructo?",),
+        "cuantitativo": (
+            "¿Con qué escala y qué instrumento se mide cada indicador, y cómo se respaldan su validez y confiabilidad?",
+            "¿Qué supuestos estadísticos exige el análisis previsto y cómo se verificarán antes de contrastar hipótesis?",
+        ),
+        "cualitativo": (
+            "Si el concepto se aborda cualitativamente, ¿qué criterios de codificación sustituyen la medición numérica?",
+        ),
+    },
+    "categories": {
+        "common": ("¿Qué define cada categoría y qué subcategorías emergen del corpus?",),
+        "cuantitativo": (
+            "¿Cómo se convierten esas categorías en variables con indicadores cuantificables?",
+        ),
+        "cualitativo": (
+            "¿Qué evidencia de saturación y qué casos discrepantes respaldan el cierre de la codificación?",
+            "¿Cómo se registra la decisión de codificación en un libro de códigos auditable?",
+        ),
+    },
+    "ethics_and_sampling": {
+        "common": (
+            "¿Qué técnica de muestreo se ajusta a la pregunta y qué criterios de inclusión y exclusión delimitan la muestra?",
+            "¿Cómo se documentan el consentimiento informado, la confidencialidad y la aprobación ética institucional?",
+        ),
+        "cuantitativo": (
+            "¿Cómo se calculó el tamaño muestral a priori con G*Power 3.1 y qué parámetros (f², α, potencia) se asumieron?",
+        ),
+        "cualitativo": (
+            "¿Cómo se seleccionaron los participantes por criterio y cómo se caracteriza el corpus sin exponer identidades?",
+        ),
+    },
+}
+
 PROBLEM_FORMULATION_PROMPT = """Analiza la siguiente propuesta de problema de investigación bajo la doctrina de los 8 Movimientos del Planteamiento del Problema:
 
 Área de estudio: {area_of_study}

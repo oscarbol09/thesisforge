@@ -176,7 +176,16 @@ function settingsComponent() {
           })
         );
 
-        // 2. Persist any entered keys securely to Fernet vault in backend
+        // 2. The router reads its target from the backend, so localStorage alone is not enough
+        await Alpine.store('app').api('/api/settings/preferences', {
+          method: 'PUT',
+          body: JSON.stringify({
+            default_provider: Alpine.store('app').settings.default_provider,
+            default_model: Alpine.store('app').settings.default_model,
+          }),
+        });
+
+        // 3. Persist any entered keys securely to Fernet vault in backend
         let savedCount = 0;
         for (const [provider, keyVal] of Object.entries(this.keyInputs)) {
           if (keyVal && keyVal.trim()) {

@@ -13,6 +13,7 @@ from thesisforge.core.logging import get_logger
 from thesisforge.core.security import quarantine_input as _quarantine_input
 from thesisforge.exceptions import MethodologyValidationError
 from thesisforge.llm.prompts import (
+    ADVISOR_STEP_GUIDELINES,
     ADVISOR_SYSTEM_PROMPT,
     CONSISTENCY_AUDIT_PROMPT,
     JUSTIFICATION_ASSIST_PROMPT,
@@ -20,6 +21,7 @@ from thesisforge.llm.prompts import (
     OBJECTIVES_PROMPT,
     PROBLEM_FORMULATION_PROMPT,
     SCOPE_LIMITATIONS_ASSIST_PROMPT,
+    SOCRATIC_STEP_QUESTIONS,
 )
 from thesisforge.llm.router import LLMRouter
 from thesisforge.models import (
@@ -36,6 +38,15 @@ from thesisforge.models import (
 from thesisforge.repository.project_repository import ProjectRepository
 
 logger = get_logger(__name__)
+
+_APPROACH_AWARE_STEPS = frozenset(
+    {
+        AdvisorStep.PARADIGM_AND_APPROACH,
+        AdvisorStep.OPERATIONALIZATION,
+        AdvisorStep.CATEGORIES,
+        AdvisorStep.ETHICS_AND_SAMPLING,
+    }
+)
 
 
 class AdvisorService:
@@ -109,6 +120,49 @@ class AdvisorService:
             return AdvisorStep.CONSISTENCY_AUDIT
 
         return AdvisorStep.APPROVED
+
+    @staticmethod
+    def _guidance_focuses(approach: ResearchApproach | None) -> tuple[str, ...]:
+        """Select the doctrinal focuses applicable to an approach; mixed combines both views."""
+        if approach == ResearchApproach.CUANTITATIVO:
+            return ("common", "cuantitativo")
+        if approach == ResearchApproach.CUALITATIVO:
+            return ("common", "cualitativo")
+        if approach == ResearchApproach.MIXTO:
+            return ("common", "cuantitativo", "cualitativo")
+        return ("common",)
+
+    @classmethod
+    def _step_guidance(
+        cls, step: AdvisorStep, approach: ResearchApproach | None
+    ) -> dict[str, list[str]]:
+        """Build Socratic guidelines and questions from the existing step doctrine."""
+        focuses = cls._guidance_focuses(approach)
+        return {
+            "guidelines": [
+                text
+                for focus in focuses
+                for text in ADVISOR_STEP_GUIDELINES.get(step.value, {}).get(focus, ())
+            ],
+            "socratic_questions": [
+                text
+                for focus in focuses
+                for text in SOCRATIC_STEP_QUESTIONS.get(step.value, {}).get(focus, ())
+            ],
+        }
+
+    def _resolve_next_step(self, step: AdvisorStep, project: ProjectStateDTO) -> AdvisorStep:
+        """Resolve the next active step from the approach-specific sequence and skipped steps."""
+        skipped = self._determine_skipped_steps(project)
+        approach = project.methodology.approach
+        step_order = AdvisorStateMachine.get_step_sequence_for_approach(
+            approach.value if approach else None
+        )
+        if step in step_order:
+            return AdvisorStateMachine.get_next_step(
+                step, skipped_steps=skipped, step_order=step_order
+            )
+        return AdvisorStateMachine.get_next_step(step, skipped_steps=skipped)
 
     def _sync_form_data_to_project(self, project: ProjectStateDTO, form: dict[str, Any]) -> None:
         """Synchronize incoming form fields into the ProjectStateDTO."""
@@ -216,6 +270,19 @@ class AdvisorService:
             if raw_m_val is not None:
                 setattr(project.methodology, m_attr, str(raw_m_val).strip())
 
+        for m_attr in ("inclusion_criteria", "exclusion_criteria", "ethical_considerations"):
+            raw_list = meth_dict[m_attr] if m_attr in meth_dict else form.get(m_attr)
+            if isinstance(raw_list, list):
+                setattr(
+                    project.methodology,
+                    m_attr,
+                    [str(item).strip() for item in raw_list if str(item).strip()],
+                )
+
+        approval_val = meth_dict.get("ethical_approval_status", form.get("ethical_approval_status"))
+        if approval_val is not None:
+            project.ethical_approval_status = str(approval_val).strip()[:100]
+
         # An explicit empty list clears the saved instruments, so no `or` fallback here.
         inst_val = meth_dict.get("instruments", form.get("instruments"))
         if inst_val is not None and isinstance(inst_val, list):
@@ -251,6 +318,34 @@ class AdvisorService:
                 project.topic = clean_input
             ai_response = {
                 "message": f"Área '{project.area_of_study}' y tema '{project.topic}' registrados. Procedamos al planteamiento del problema."
+            }
+
+        elif step == AdvisorStep.PARADIGM_AND_APPROACH:
+            if clean_input:
+                lowered = clean_input.lower()
+                if not project.methodology.approach:
+                    for approach_candidate in ResearchApproach:
+                        if approach_candidate.value in lowered:
+                            project.methodology.approach = approach_candidate
+                            break
+                if not project.methodology.paradigm:
+                    for paradigm_candidate in EpistemologicalParadigm:
+                        if paradigm_candidate.value in lowered:
+                            project.methodology.paradigm = paradigm_candidate
+                            break
+            approach = project.methodology.approach
+            paradigm = project.methodology.paradigm
+            issues = MethodologyValidator.validate_epistemological_alignment(
+                paradigm.value if paradigm else None, approach
+            )
+            guidance = self._step_guidance(step, approach)
+            ai_response = {
+                "message": "Paradigma y enfoque registrados; verifique la alineación epistemológica.",
+                "approach": approach.value if approach else None,
+                "paradigm": paradigm.value if paradigm else None,
+                **guidance,
+                "issues": issues,
+                "is_valid": len(issues) == 0,
             }
 
         elif step == AdvisorStep.PROBLEM_STATEMENT:
@@ -363,6 +458,56 @@ class AdvisorService:
                 "message": "Formulación de hipótesis/supuestos registrada.",
             }
 
+        elif step == AdvisorStep.OPERATIONALIZATION:
+            approach = project.methodology.approach
+            guidance = self._step_guidance(step, approach)
+            if approach == ResearchApproach.CUALITATIVO:
+                ai_response = {
+                    "message": "La operacionalización numérica no aplica al enfoque cualitativo; use categorías.",
+                    "skipped": True,
+                    **guidance,
+                    "issues": [],
+                    "is_valid": True,
+                }
+            else:
+                issues = MethodologyValidator.validate_operationalization(
+                    project.operationalized_variables, approach
+                )
+                ai_response = {
+                    "message": "Matriz de operacionalización registrada.",
+                    "operationalized_variables": [
+                        variable.model_dump() for variable in project.operationalized_variables
+                    ],
+                    **guidance,
+                    "issues": issues,
+                    "is_valid": len(issues) == 0,
+                }
+
+        elif step == AdvisorStep.CATEGORIES:
+            approach = project.methodology.approach
+            guidance = self._step_guidance(step, approach)
+            if approach == ResearchApproach.CUANTITATIVO:
+                ai_response = {
+                    "message": "Las categorías emergentes no aplican al enfoque cuantitativo; use variables.",
+                    "skipped": True,
+                    **guidance,
+                    "issues": [],
+                    "is_valid": True,
+                }
+            else:
+                issues = MethodologyValidator.validate_qualitative_categories(
+                    project.qualitative_categories, approach
+                )
+                ai_response = {
+                    "message": "Matriz categorial registrada.",
+                    "qualitative_categories": [
+                        category.model_dump() for category in project.qualitative_categories
+                    ],
+                    **guidance,
+                    "issues": issues,
+                    "is_valid": len(issues) == 0,
+                }
+
         elif step == AdvisorStep.METHODOLOGY_DESIGN:
             if clean_input:
                 prompt = METHODOLOGY_DESIGN_PROMPT.format(
@@ -413,6 +558,34 @@ class AdvisorService:
                 ai_response["issues"] = epistem_issues
                 ai_response["is_valid"] = len(epistem_issues) == 0
 
+        elif step == AdvisorStep.ETHICS_AND_SAMPLING:
+            approach = project.methodology.approach
+            if not project.methodology.sampling_technique and clean_input:
+                for sampling_candidate in SamplingTechnique:
+                    if sampling_candidate.value in clean_input.lower():
+                        project.methodology.sampling_technique = sampling_candidate
+                        break
+            ethics_issues: list[str] = []
+            if not project.methodology.sampling_technique:
+                ethics_issues.append(
+                    "Seleccione una técnica de muestreo coherente con el enfoque y la pregunta de investigación."
+                )
+            if not project.methodology.ethical_considerations:
+                ethics_issues.append(
+                    "Registre las consideraciones éticas: consentimiento informado, confidencialidad y riesgos."
+                )
+            guidance = self._step_guidance(step, approach)
+            sampling = project.methodology.sampling_technique
+            ai_response = {
+                "message": "Muestreo y consideraciones éticas registrados.",
+                "sampling_technique": sampling.value if sampling else None,
+                "ethical_considerations": list(project.methodology.ethical_considerations),
+                "ethical_approval_status": project.ethical_approval_status,
+                **guidance,
+                "issues": ethics_issues,
+                "is_valid": len(ethics_issues) == 0,
+            }
+
         elif step == AdvisorStep.CONSISTENCY_AUDIT:
             if clean_input:
                 prompt = CONSISTENCY_AUDIT_PROMPT.format(
@@ -451,7 +624,11 @@ class AdvisorService:
 
         # Persist updated project
         await self.repo.update_project(project)
-        next_step = self._determine_current_step(project)
+        next_step = (
+            self._resolve_next_step(step, project)
+            if step in _APPROACH_AWARE_STEPS
+            else self._determine_current_step(project)
+        )
         skipped_steps = self._determine_skipped_steps(project)
 
         return {
