@@ -12,7 +12,7 @@ from thesisforge.api.deps import (
     get_project_bundle_service,
 )
 from thesisforge.exceptions import ExportError
-from thesisforge.models import CitationDTO, ExportOptionsDTO, ProjectStateDTO
+from thesisforge.models import CitationDTO, ExportFormat, ExportOptionsDTO, ProjectStateDTO
 
 if TYPE_CHECKING:
     from thesisforge.export.bundle import ProjectBundleService
@@ -35,6 +35,24 @@ async def export_project_docx(
     return Response(
         content=docx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/projects/{project_id}/latex")
+async def export_project_latex(
+    project_id: str,
+    options: ExportOptionsDTO = ExportOptionsDTO(),
+    export_service: ExportService = Depends(get_export_service),
+) -> Response:
+    """Compile thesis project into a modular LaTeX source ZIP for Overleaf."""
+    # The route determines the format; copying avoids mutating a shared default.
+    latex_options = options.model_copy(update={"format": ExportFormat.LATEX})
+    archive_bytes = await export_service.compile_project_latex(project_id, latex_options)
+    filename = f"tesis_{project_id}_latex.zip"
+    return Response(
+        content=archive_bytes,
+        media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

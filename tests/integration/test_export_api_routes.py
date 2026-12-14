@@ -1,6 +1,7 @@
 """Integration tests for thesis export API endpoints."""
 
 import io
+import zipfile
 
 import pytest
 from docx import Document
@@ -72,6 +73,68 @@ async def test_api_export_project_docx(override_db: DatabaseManager):
         doc = Document(io.BytesIO(resp.content))
         assert doc.core_properties.title == "Tesis de Exportación APA 7"
         assert doc.core_properties.author == "Ana Gómez"
+
+
+@pytest.mark.asyncio
+async def test_api_export_project_latex(override_db: DatabaseManager):
+    """Verify POST /api/export/projects/{id}/latex returns a valid LaTeX ZIP attachment."""
+    repo = ProjectRepository(override_db, "local")
+    project = ProjectStateDTO(
+        id="proj-latex-api-01",
+        title="Tesis LaTeX para Overleaf",
+        language="es",
+        sections=[
+            SectionDraftDTO(
+                section_id="sec-1",
+                chapter_number=1,
+                order_index=0,
+                title="Introducción",
+                content="Contenido con **negrita**.",
+                status=SectionStatus.APPROVED,
+            )
+        ],
+        validated_citations=[
+            {
+                "title": "Attention Is All You Need",
+                "authors": ["Ashish Vaswani"],
+                "year": 2017,
+                "journal": "NeurIPS",
+            }
+        ],
+    )
+    await repo.create_project(project)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/export/projects/proj-latex-api-01/latex",
+            json={"author_name": "Ana Gómez", "format": "docx"},
+        )
+        assert resp.status_code == 200
+        assert resp.headers["content-type"] == "application/zip"
+        assert (
+            'attachment; filename="tesis_proj-latex-api-01_latex.zip"'
+            in resp.headers["content-disposition"]
+        )
+
+        assert zipfile.is_zipfile(io.BytesIO(resp.content))
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as bundle:
+            assert bundle.testzip() is None
+            names = bundle.namelist()
+            assert "main.tex" in names
+            assert "references.bib" in names
+            assert any(name.startswith("chapters/") for name in names)
+            assert "Ana Gómez" in bundle.read("main.tex").decode("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_api_export_project_latex_not_found(override_db: DatabaseManager):
+    """Verify LaTeX export returns 404 for a non-existent project."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post("/api/export/projects/missing-latex/latex")
+        assert resp.status_code == 404
+        assert resp.json()["error"] == "PROJECT_NOT_FOUND"
 
 
 @pytest.mark.asyncio
